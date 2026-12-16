@@ -9,7 +9,8 @@ import '../models/geo_point.dart';
 
 /// A message on the TAZU WebSocket: `{"type": "...", "data": {...}}`.
 ///
-/// Server -> client types: `ride.offer`, `ride.offer_closed`, `ride.updated`, `driver.location`.
+/// Server -> client types: `join.created` (driver), `join.updated`, `trip.updated`,
+/// `driver.location` (riders on the driver's running trip).
 /// Client -> server types: `driver.location`.
 class RealtimeEvent {
   const RealtimeEvent(this.type, this.data);

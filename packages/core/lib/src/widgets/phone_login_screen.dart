@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_controller.dart';
 
-/// Phone number + OTP sign-in, shared by both apps.
+/// Phone number + OTP sign-in, shared by both apps. New numbers continue to
+/// [RegisterScreen] (see [SessionGate]).
 /// In development the backend accepts DEV_OTP_CODE (123456 by default).
 class PhoneLoginScreen extends StatefulWidget {
   const PhoneLoginScreen({super.key, required this.auth, required this.title});
@@ -60,7 +61,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               const Spacer(),
               Text(widget.title, style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-              Text(_codeSent ? 'Enter the 6-digit code we sent you.' : 'Sign in with your phone number.'),
+              Text(_codeSent ? 'Enter the 6-digit code we sent you.' : 'Sign in or sign up with your phone number.'),
               const SizedBox(height: 32),
               TextField(
                 controller: _phone,

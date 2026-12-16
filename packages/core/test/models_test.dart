@@ -1,29 +1,105 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tazu_core/tazu_core.dart';
 
+/// The API shapes, as returned by the Go backend.
+Map<String, dynamic> tripJson({Map<String, dynamic>? match}) => {
+  'id': 1,
+  'driver_id': 7,
+  'status': 'scheduled',
+  'vehicle_type': 'bike',
+  'origin_address': 'Jatrabari',
+  'destination_address': 'Gulshan 1',
+  'waypoints': [
+    {'lat': 23.7104, 'lng': 90.4348, 'address': 'Jatrabari'},
+    {'lat': 23.7236, 'lng': 90.3985, 'address': 'Chankharpul'},
+    {'lat': 23.7806, 'lng': 90.4163, 'address': 'Gulshan 1'},
+  ],
+  'distance_meters': 10568,
+  'departure_at': '2026-12-16T15:00:00Z',
+  'seats_total': 1,
+  'seats_taken': 0,
+  'note': '',
+  'created_at': '2026-12-16T12:00:00Z',
+  'driver': {
+    'id': 7,
+    'name': 'Karim',
+    'vehicle_type': 'bike',
+    'vehicle_model': 'Honda CB Hornet',
+    'vehicle_plate': 'DHAKA METRO-HA 12-3456',
+    'rating': 5,
+  },
+  'match': ?match,
+};
+
+const matchJson = {
+  'distance_meters': 5470,
+  'pickup_detour_meters': 0,
+  'dropoff_detour_meters': 1134,
+  'pickup_eta': '2026-12-16T15:12:00Z',
+  'estimated_fare': 12100,
+  'fare_per_km': 2200,
+  'currency': 'BDT',
+};
+
 void main() {
-  test('Ride.fromJson parses the API shape', () {
-    final ride = Ride.fromJson({
-      'id': 1,
+  test('Trip.fromJson parses the route, driver and match', () {
+    final trip = Trip.fromJson(tripJson(match: matchJson));
+    expect(trip.status, TripStatus.scheduled);
+    expect(trip.origin.address, 'Jatrabari');
+    expect(trip.via.single.address, 'Chankharpul');
+    expect(trip.destination.address, 'Gulshan 1');
+    expect(trip.routeLabel, 'Jatrabari → Chankharpul → Gulshan 1');
+    expect(trip.seatsLeft, 1);
+    expect(trip.driver!.vehicle!.label, 'Honda CB Hornet · DHAKA METRO-HA 12-3456');
+    expect(trip.match!.estimatedFare, 12100);
+    expect(formatMoney(trip.match!.farePerKm, 'BDT'), '22 BDT');
+    expect(trip.departureAt.isUtc, isFalse);
+  });
+
+  test('JoinRequest.fromJson parses a bid with its trip', () {
+    final join = JoinRequest.fromJson({
+      'id': 3,
+      'trip_id': 1,
       'rider_id': 2,
-      'driver_id': null,
-      'status': 'in_progress',
-      'vehicle_type': 'bike',
-      'pickup_lat': 23.781,
-      'pickup_lng': 90.407,
-      'pickup_address': 'Gulshan 1',
-      'dropoff_lat': 23.7465,
-      'dropoff_lng': 90.376,
-      'dropoff_address': 'Dhanmondi 27',
-      'distance_meters': 4966,
-      'estimated_fare': 8000,
-      'final_fare': null,
+      'status': 'picked_up',
+      'pickup_lat': 23.7236,
+      'pickup_lng': 90.3985,
+      'pickup_address': 'Chankharpul',
+      'dropoff_lat': 23.7639,
+      'dropoff_lng': 90.3995,
+      'dropoff_address': 'Tejgaon',
+      'pickup_at': '2026-12-16T15:30:00Z',
+      'distance_meters': 5470,
+      'estimated_fare': 12100,
+      'bid_amount': 10000,
       'currency': 'BDT',
+      'message': '',
+      'trip': tripJson(),
     });
-    expect(ride.status, RideStatus.inProgress);
-    expect(ride.status.isActive, isTrue);
-    expect(ride.vehicleType, VehicleType.bike);
-    expect(ride.fareLabel, '80.00 BDT');
+    expect(join.status, JoinStatus.pickedUp);
+    expect(join.status.isRiding, isTrue);
+    expect(join.bidLabel, '100 BDT');
+    expect(join.estimateLabel, '121 BDT');
+    expect(join.trip!.driver!.name, 'Karim');
+    expect(join.pickup.label, 'Chankharpul');
+  });
+
+  test('VerifyResult tells new numbers apart', () {
+    expect(VerifyResult.fromJson({'registered': true, 'token': 'jwt'}).registered, isTrue);
+    final fresh = VerifyResult.fromJson({'registered': false, 'registration_token': 'reg'});
+    expect(fresh.registered, isFalse);
+    expect(fresh.registrationToken, 'reg');
+  });
+
+  test('formatting', () {
+    expect(formatMoney(12100, 'BDT'), '121 BDT');
+    expect(formatMoney(12150, 'BDT'), '121.50 BDT');
+    expect(formatDistance(800), '800 m');
+    expect(formatDistance(5470), '5.5 km');
+    final now = DateTime(2026, 12, 16, 10);
+    expect(formatWhen(DateTime(2026, 12, 16, 21), now: now), 'Today, 9:00 PM');
+    expect(formatWhen(DateTime(2026, 12, 17, 0, 5), now: now), 'Tomorrow, 12:05 AM');
+    expect(formatWhen(DateTime(2026, 12, 19, 9, 30), now: now), 'Sat 19 Dec, 9:30 AM');
   });
 
   test('Env.wsUrl swaps the scheme', () {

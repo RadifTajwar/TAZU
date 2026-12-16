@@ -1,0 +1,52 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:tazu_core/tazu_core.dart';
+
+/// One of the driver's trips in the list.
+class TripCard extends StatelessWidget {
+  const TripCard({super.key, required this.trip, required this.onTap});
+
+  final Trip trip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(formatWhen(trip.departureAt), style: text.titleMedium)),
+                  if (trip.pendingCount > 0)
+                    Badge(
+                      label: Text('${trip.pendingCount} bid${trip.pendingCount == 1 ? '' : 's'}'),
+                      backgroundColor: scheme.primary,
+                      textColor: scheme.onPrimary,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    )
+                  else
+                    Text(trip.status.label, style: text.labelLarge?.copyWith(color: scheme.outline)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              RouteSummary(stops: trip.stops, dense: true),
+              const SizedBox(height: 8),
+              Text(
+                '${formatDistance(trip.distanceMeters)} · '
+                '${trip.seatsTaken}/${trip.seatsTotal} seat${trip.seatsTotal == 1 ? '' : 's'} taken',
+                style: text.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

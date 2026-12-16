@@ -3,9 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../auth/auth_controller.dart';
 import '../services.dart';
 import 'phone_login_screen.dart';
+import 'register_screen.dart';
 
 /// Shows a splash while the saved session loads, the login screen when signed
-/// out, and [home] when signed in. Opens and closes realtime/push accordingly.
+/// out, sign-up for new numbers, and [home] when signed in. Opens and closes realtime/push accordingly.
 class SessionGate extends StatefulWidget {
   const SessionGate({super.key, required this.services, required this.title, required this.home});
 
@@ -50,6 +51,7 @@ class _SessionGateState extends State<SessionGate> {
       builder: (context, _) => switch (_auth.status) {
         AuthStatus.unknown => const Scaffold(body: Center(child: CircularProgressIndicator())),
         AuthStatus.signedOut => PhoneLoginScreen(auth: _auth, title: widget.title),
+        AuthStatus.needsRegistration => RegisterScreen(auth: _auth),
         AuthStatus.signedIn => widget.home(context),
       },
     );
