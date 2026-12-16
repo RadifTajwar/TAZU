@@ -91,6 +91,25 @@ class _TazuMapState extends State<TazuMap> {
   StreamSubscription<Position>? _positionSub;
   LatLng? _me;
 
+  // Built once: a new TileLayer (and tile provider) on every rebuild of a busy
+  // screen made tiles restart loading, and new MapOptions reset the camera options.
+  late final TileLayer _tiles = TileLayer(
+    urlTemplate: TazuMap.tileUrl,
+    userAgentPackageName: TazuMap.userAgentPackageName,
+    // Retry tiles that failed (e.g. a network blip) once they scroll back into view.
+    evictErrorTileStrategy: EvictErrorTileStrategy.notVisibleRespectMargin,
+    errorTileCallback: (tile, error, _) => debugPrint('TazuMap: tile ${tile.coordinates} failed: $error'),
+  );
+  late final MapOptions _options = MapOptions(
+    initialCenter: _latLng(widget.center),
+    initialZoom: widget.zoom,
+    // Start already fitted to the route, instead of jumping there after the first frame.
+    initialCameraFit: _cameraFit(widget.fit),
+    interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+    onMapReady: () => _ready = true,
+    onTap: (_, p) => widget.onTap?.call(GeoPoint(p.latitude, p.longitude)),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -127,20 +146,24 @@ class _TazuMapState extends State<TazuMap> {
     return true;
   }
 
+  /// The camera fit for [pts]: all of them with a margin, or null for fewer than two points.
+  CameraFit? _cameraFit(List<GeoPoint> pts) => pts.length < 2
+      ? null
+      : CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints([for (final p in pts) _latLng(p)]),
+          padding: const EdgeInsets.all(56),
+          maxZoom: 17,
+        );
+
   void _fit() {
     final pts = widget.fit;
     if (!_ready || pts.isEmpty) return;
-    if (pts.length == 1) {
+    final fit = _cameraFit(pts);
+    if (fit == null) {
       _controller.move(_latLng(pts.first), widget.zoom);
-      return;
+    } else {
+      _controller.fitCamera(fit);
     }
-    _controller.fitCamera(
-      CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints([for (final p in pts) _latLng(p)]),
-        padding: const EdgeInsets.all(56),
-        maxZoom: 17,
-      ),
-    );
   }
 
   static LatLng _latLng(GeoPoint p) => LatLng(p.lat, p.lng);
@@ -161,18 +184,9 @@ class _TazuMapState extends State<TazuMap> {
       children: [
         FlutterMap(
           mapController: _controller,
-          options: MapOptions(
-            initialCenter: _latLng(widget.center),
-            initialZoom: widget.zoom,
-            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-            onMapReady: () {
-              _ready = true;
-              _fit();
-            },
-            onTap: widget.onTap == null ? null : (_, p) => widget.onTap!(GeoPoint(p.latitude, p.longitude)),
-          ),
+          options: _options,
           children: [
-            TileLayer(urlTemplate: TazuMap.tileUrl, userAgentPackageName: TazuMap.userAgentPackageName),
+            _tiles,
             CircleLayer(circles: _corridorCircles(scheme.primary)),
             PolylineLayer(
               polylines: [
