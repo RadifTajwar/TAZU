@@ -166,9 +166,9 @@ class _TripScreenState extends State<TripScreen> {
               height: 240,
               child: TazuMap(
                 center: trip.origin.point,
-                fit: [for (final st in trip.stops) st.point],
+                fit: trip.path,
                 lines: [
-                  MapLine('route', [for (final st in trip.stops) st.point]),
+                  MapLine('route', trip.path),
                   for (final r in riding) MapLine('rider${r.id}', [r.pickup.point, r.dropoff.point], highlight: true),
                 ],
                 pins: [
@@ -199,7 +199,13 @@ class _TripScreenState extends State<TripScreen> {
                     children: [
                       Chip(label: Text(trip.status.label)),
                       const SizedBox(width: 8),
-                      Text('${trip.seatsTaken}/${trip.seatsTotal} seats taken', style: text.bodyMedium),
+                      Expanded(
+                        child: Text(
+                          '${trip.seatsTaken}/${trip.seatsTotal} seats taken · ${formatDistance(trip.distanceMeters)}'
+                          '${trip.roadRoute ? ' by road, about ${formatDuration(trip.durationSeconds)}' : ''}',
+                          style: text.bodyMedium,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),

@@ -20,6 +20,7 @@ import (
 
 	"tazu/backend/internal/modules/users"
 	"tazu/backend/internal/platform/geo"
+	"tazu/backend/internal/platform/routing"
 )
 
 const (
@@ -93,7 +94,10 @@ type Trip struct {
 	DestinationLng     float64    `json:"-"`
 	DestinationAddress string     `json:"destination_address"`
 	Waypoints          Stops      `json:"waypoints" gorm:"type:json"` // origin, via..., destination
-	DistanceMeters     uint32     `json:"distance_meters"`
+	RoutePolyline      string     `json:"route_polyline"`             // road path (encoded polyline), straight lines without a road provider
+	DistanceMeters     uint32     `json:"distance_meters"`            // road distance when RoadRoute
+	DurationSeconds    uint32     `json:"duration_seconds"`
+	RoadRoute          bool       `json:"road_route"`
 	DepartureAt        time.Time  `json:"departure_at"`
 	SeatsTotal         uint8      `json:"seats_total"`
 	SeatsTaken         uint8      `json:"seats_taken"`
@@ -102,6 +106,14 @@ type Trip struct {
 	StartedAt          *time.Time `json:"started_at"`
 	CompletedAt        *time.Time `json:"completed_at"`
 	CancelledAt        *time.Time `json:"cancelled_at"`
+}
+
+// Path is the road path the driver takes, or straight lines between the stops.
+func (t *Trip) Path() geo.Route {
+	if p := routing.Decode(t.RoutePolyline); len(p) >= 2 {
+		return p
+	}
+	return t.Waypoints.Route()
 }
 
 func (t *Trip) SeatsLeft() int { return int(t.SeatsTotal) - int(t.SeatsTaken) }
@@ -121,6 +133,7 @@ type JoinRequest struct {
 	DropoffAddress string     `json:"dropoff_address"`
 	PickupAt       time.Time  `json:"pickup_at"`
 	DistanceMeters uint32     `json:"distance_meters"`
+	RoadDistance   bool       `json:"road_distance"`  // DistanceMeters is a road distance
 	EstimatedFare  int64      `json:"estimated_fare"` // minor units
 	BidAmount      int64      `json:"bid_amount"`     // minor units
 	Currency       string     `json:"currency"`
@@ -137,12 +150,14 @@ func (j *JoinRequest) Riding() bool { return j.Status == JoinAccepted || j.Statu
 
 // Match describes how a rider's pickup and dropoff fit a trip, and what it should cost.
 type Match struct {
-	DistanceMeters      uint32    `json:"distance_meters"`       // the rider's part of the trip
-	PickupDetourMeters  uint32    `json:"pickup_detour_meters"`  // pickup's distance from the route
-	DropoffDetourMeters uint32    `json:"dropoff_detour_meters"` // dropoff's distance from the route
-	PickupETA           time.Time `json:"pickup_eta"`            // when the driver should reach the pickup
-	EstimatedFare       int64     `json:"estimated_fare"`        // minor units: the suggested bid
-	FarePerKm           int64     `json:"fare_per_km"`           // minor units
+	DistanceMeters      uint32    `json:"distance_meters"`          // the rider's part of the trip
+	RoadDistance        bool      `json:"road_distance"`            // false: an estimate from the driver's path, refined by a quote
+	RoutePolyline       string    `json:"route_polyline,omitempty"` // the rider's road path, with a quote
+	PickupDetourMeters  uint32    `json:"pickup_detour_meters"`     // pickup's distance from the route
+	DropoffDetourMeters uint32    `json:"dropoff_detour_meters"`    // dropoff's distance from the route
+	PickupETA           time.Time `json:"pickup_eta"`               // when the driver should reach the pickup
+	EstimatedFare       int64     `json:"estimated_fare"`           // minor units: the suggested bid
+	FarePerKm           int64     `json:"fare_per_km"`              // minor units
 	Currency            string    `json:"currency"`
 }
 

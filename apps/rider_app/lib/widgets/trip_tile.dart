@@ -31,7 +31,8 @@ class TripTile extends StatelessWidget {
                   Expanded(child: Text('Leaves ${formatWhen(trip.departureAt)}', style: text.titleMedium)),
                   if (m != null)
                     Text(
-                      formatMoney(m.estimatedFare, m.currency),
+                      // Search estimates follow the driver's path; the exact road fare comes with the quote.
+                      '${m.roadDistance ? '' : '~'}${formatMoney(m.estimatedFare, m.currency)}',
                       style: text.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: scheme.primary),
                     ),
                 ],

@@ -27,13 +27,14 @@ type Matcher struct {
 // Match fits pickup->dropoff onto the trip. Both must be within MaxDetourMeters
 // of the route, with the pickup before the dropoff in the driver's direction.
 //
-// The rider's distance is the stretch of route between the two points plus the
-// detours to reach them, which is what the driver actually rides for them.
+// The rider's distance here is the stretch of the driver's road path between the
+// two points plus the (straight) detours to reach them. Service.roadQuote then
+// replaces it with the road distance from pickup to dropoff when a provider is set.
 func (m Matcher) Match(t *Trip, pickup, dropoff geo.Point) (*Match, error) {
 	if !pickup.Valid() || !dropoff.Valid() {
 		return nil, httpx.NewError(http.StatusBadRequest, "valid pickup and dropoff are required")
 	}
-	route := t.Waypoints.Route()
+	route := t.Path()
 	p, d := route.Project(pickup), route.Project(dropoff)
 	switch {
 	case p.OffRouteMeters > m.MaxDetourMeters:
@@ -51,11 +52,15 @@ func (m Matcher) Match(t *Trip, pickup, dropoff geo.Point) (*Match, error) {
 	if dist < 300 {
 		return nil, httpx.NewError(http.StatusUnprocessableEntity, "pickup and dropoff are too close together")
 	}
-	speed := m.AvgSpeedKmh
-	if speed <= 0 {
-		speed = 20
+	// Time to the pickup: the trip's own road travel time when known, else the average speed.
+	mps := m.AvgSpeedKmh / 3.6
+	if t.DurationSeconds > 0 && t.DistanceMeters > 0 {
+		mps = float64(t.DistanceMeters) / float64(t.DurationSeconds)
 	}
-	eta := t.DepartureAt.Add(time.Duration(p.AlongMeters / (speed * 1000 / 3600) * float64(time.Second)))
+	if mps <= 0 {
+		mps = 20 / 3.6
+	}
+	eta := t.DepartureAt.Add(time.Duration(p.AlongMeters / mps * float64(time.Second)))
 	return &Match{
 		DistanceMeters:      uint32(math.Round(dist)),
 		PickupDetourMeters:  uint32(math.Round(p.OffRouteMeters)),

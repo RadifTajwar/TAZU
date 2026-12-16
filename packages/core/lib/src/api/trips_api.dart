@@ -1,3 +1,4 @@
+import '../maps/polyline.dart';
 import '../models/geo_point.dart';
 import '../models/join_request.dart';
 import '../models/trip.dart';
@@ -93,6 +94,13 @@ class TripsApi {
     return _trip(res);
   }
 
+  /// The road route through [stops] for the driver's vehicle, before posting.
+  Future<RoutePreview> routePreview(List<Stop> stops) async => RoutePreview.fromJson(
+    await _api.post('/trips/route-preview', {
+      'stops': [for (final s in stops) s.toJson()],
+    }),
+  );
+
   Future<List<Trip>> mine({bool past = false}) async =>
       _trips(await _api.get('/trips/mine', query: {if (past) 'past': 'true'}));
 
@@ -118,4 +126,28 @@ class TripsApi {
   ];
   Trip _trip(Map<String, dynamic> res) => Trip.fromJson(res['trip'] as Map<String, dynamic>);
   JoinRequest _join(Map<String, dynamic> res) => JoinRequest.fromJson(res['join'] as Map<String, dynamic>);
+}
+
+/// A road route the driver can check before posting a trip.
+class RoutePreview {
+  const RoutePreview({
+    required this.path,
+    required this.distanceMeters,
+    required this.durationSeconds,
+    required this.road,
+  });
+
+  final List<GeoPoint> path;
+  final int distanceMeters;
+  final int durationSeconds;
+
+  /// False when the backend has no road provider (straight lines).
+  final bool road;
+
+  factory RoutePreview.fromJson(Map<String, dynamic> json) => RoutePreview(
+    path: decodePolyline(json['route_polyline'] as String? ?? ''),
+    distanceMeters: (json['distance_meters'] as num).round(),
+    durationSeconds: (json['duration_seconds'] as num).round(),
+    road: json['road_route'] as bool? ?? false,
+  );
 }

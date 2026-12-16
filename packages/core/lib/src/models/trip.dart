@@ -1,3 +1,4 @@
+import '../maps/polyline.dart';
 import 'geo_point.dart';
 import 'user.dart';
 
@@ -48,6 +49,8 @@ class Stop {
 class TripMatch {
   const TripMatch({
     required this.distanceMeters,
+    required this.roadDistance,
+    required this.routePolyline,
     required this.pickupDetourMeters,
     required this.dropoffDetourMeters,
     required this.pickupEta,
@@ -57,6 +60,13 @@ class TripMatch {
   });
 
   final int distanceMeters;
+
+  /// True once quoted: [distanceMeters] is the road distance from pickup to dropoff.
+  /// In search results it is an estimate along the driver's path.
+  final bool roadDistance;
+
+  /// The rider's road path (with a quote), or empty.
+  final String routePolyline;
   final int pickupDetourMeters;
   final int dropoffDetourMeters;
   final DateTime pickupEta;
@@ -70,6 +80,8 @@ class TripMatch {
 
   factory TripMatch.fromJson(Map<String, dynamic> json) => TripMatch(
     distanceMeters: json['distance_meters'] as int,
+    roadDistance: json['road_distance'] as bool? ?? false,
+    routePolyline: json['route_polyline'] as String? ?? '',
     pickupDetourMeters: json['pickup_detour_meters'] as int,
     dropoffDetourMeters: json['dropoff_detour_meters'] as int,
     pickupEta: DateTime.parse(json['pickup_eta'] as String).toLocal(),
@@ -87,7 +99,10 @@ class Trip {
     required this.status,
     required this.vehicleType,
     required this.stops,
+    required this.routePolyline,
     required this.distanceMeters,
+    required this.durationSeconds,
+    required this.roadRoute,
     required this.departureAt,
     required this.seatsTotal,
     required this.seatsTaken,
@@ -104,7 +119,15 @@ class Trip {
 
   /// Origin, via stops in order, destination.
   final List<Stop> stops;
+
+  /// The road path (encoded polyline); straight lines between stops when the
+  /// backend has no road provider.
+  final String routePolyline;
+
+  /// Road distance and travel time when [roadRoute].
   final int distanceMeters;
+  final int durationSeconds;
+  final bool roadRoute;
   final DateTime departureAt;
   final int seatsTotal;
   final int seatsTaken;
@@ -124,6 +147,12 @@ class Trip {
   List<Stop> get via => stops.length > 2 ? stops.sublist(1, stops.length - 1) : const [];
   int get seatsLeft => seatsTotal - seatsTaken;
 
+  /// The path to draw on the map.
+  List<GeoPoint> get path {
+    final p = decodePolyline(routePolyline);
+    return p.length >= 2 ? p : [for (final s in stops) s.point];
+  }
+
   /// "Jatrabari → Chankharpul → Gulshan 1"
   String get routeLabel => stops.map((s) => s.label).join(' → ');
 
@@ -133,7 +162,10 @@ class Trip {
     status: TripStatus.parse(json['status'] as String),
     vehicleType: VehicleType.parse(json['vehicle_type'] as String),
     stops: [for (final s in json['waypoints'] as List) Stop.fromJson(s as Map<String, dynamic>)],
+    routePolyline: json['route_polyline'] as String? ?? '',
     distanceMeters: json['distance_meters'] as int,
+    durationSeconds: json['duration_seconds'] as int? ?? 0,
+    roadRoute: json['road_route'] as bool? ?? false,
     departureAt: DateTime.parse(json['departure_at'] as String).toLocal(),
     seatsTotal: json['seats_total'] as int,
     seatsTaken: json['seats_taken'] as int,

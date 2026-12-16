@@ -114,7 +114,7 @@ class _RideScreenState extends State<RideScreen> {
     final trip = j.trip;
     final driver = trip?.driver;
     final text = Theme.of(context).textTheme;
-    final route = trip == null ? <GeoPoint>[] : [for (final st in trip.stops) st.point];
+    final route = trip?.path ?? const <GeoPoint>[];
     return Scaffold(
       appBar: AppBar(title: Text(j.status.label)),
       body: ListView(

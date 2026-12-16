@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
@@ -31,6 +33,12 @@ class _PostTripScreenState extends State<PostTripScreen> {
   final _note = TextEditingController();
   bool _busy = false;
 
+  /// The road route through the stops, refreshed whenever they change.
+  RoutePreview? _preview;
+  bool _previewing = false;
+  Timer? _previewDebounce;
+  int _previewSeq = 0;
+
   bool get _isCar => s.auth.user?.vehicle?.type == VehicleType.car;
 
   @override
@@ -52,7 +60,30 @@ class _PostTripScreenState extends State<PostTripScreen> {
       d.address.dispose();
     }
     _note.dispose();
+    _previewDebounce?.cancel();
     super.dispose();
+  }
+
+  void _stopsChanged() {
+    _previewDebounce?.cancel();
+    if (_stops.length < 2) {
+      setState(() => _preview = null);
+      return;
+    }
+    _previewDebounce = Timer(const Duration(milliseconds: 400), _loadPreview);
+  }
+
+  Future<void> _loadPreview() async {
+    final seq = ++_previewSeq;
+    setState(() => _previewing = true);
+    try {
+      final p = await s.trips.routePreview([for (final d in _stops) d.toStop()]);
+      if (mounted && seq == _previewSeq) setState(() => _preview = p);
+    } on ApiException catch (_) {
+      if (mounted && seq == _previewSeq) setState(() => _preview = null);
+    } finally {
+      if (mounted && seq == _previewSeq) setState(() => _previewing = false);
+    }
   }
 
   /// Taps add the start, then the end, then via stops between them (in the order you pass them).
@@ -64,13 +95,18 @@ class _PostTripScreenState extends State<PostTripScreen> {
         _stops.insert(_stops.length - 1, _StopDraft(p));
       }
     });
+    _stopsChanged();
   }
 
-  void _remove(int i) => setState(() => _stops.removeAt(i).address.dispose());
+  void _remove(int i) {
+    setState(() => _stops.removeAt(i).address.dispose());
+    _stopsChanged();
+  }
 
   void _moveUp(int i) {
     if (i <= 0) return;
     setState(() => _stops.insert(i - 1, _stops.removeAt(i)));
+    _stopsChanged();
   }
 
   String _labelFor(int i) {
@@ -134,7 +170,12 @@ class _PostTripScreenState extends State<PostTripScreen> {
                   child: TazuMap(
                     center: _center,
                     onTap: _onMapTap,
-                    lines: [if (points.length > 1) MapLine('route', points)],
+                    lines: [
+                      if (_preview != null && _preview!.path.length > 1)
+                        MapLine('route', _preview!.path, highlight: true)
+                      else if (points.length > 1)
+                        MapLine('route', points),
+                    ],
                     pins: [
                       for (var i = 0; i < _stops.length; i++)
                         MapPin(
@@ -201,6 +242,20 @@ class _PostTripScreenState extends State<PostTripScreen> {
                         IconButton(icon: const Icon(Icons.close), tooltip: 'Remove', onPressed: () => _remove(i)),
                       ],
                     ),
+                  ),
+                if (_stops.length >= 2)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: _previewing
+                        ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.route),
+                    title: Text(switch (_preview) {
+                      null => 'Finding the road route…',
+                      final p when p.road =>
+                        '${formatDistance(p.distanceMeters)} by road · about ${formatDuration(p.durationSeconds)}',
+                      final p => '${formatDistance(p.distanceMeters)} (straight line, road routing is off)',
+                    }),
+                    subtitle: const Text('Riders whose pickup and dropoff are near this route can join.'),
                   ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,

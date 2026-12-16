@@ -10,6 +10,7 @@ export 'src/auth/token_storage.dart';
 export 'src/config/env.dart';
 export 'src/format.dart';
 export 'src/location/location_service.dart';
+export 'src/maps/polyline.dart';
 export 'src/maps/tazu_map.dart';
 export 'src/models/geo_point.dart';
 export 'src/models/join_request.dart';

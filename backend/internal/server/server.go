@@ -20,6 +20,7 @@ import (
 	"tazu/backend/internal/modules/users"
 	"tazu/backend/internal/platform/httpx"
 	"tazu/backend/internal/platform/realtime"
+	"tazu/backend/internal/platform/routing"
 )
 
 func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
@@ -37,7 +38,10 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	notifySvc := notifications.NewService(userRepo, sender)
 
 	paySvc := payments.NewService(db, cfg.Currency, cfg.FarePerKm)
-	tripSvc := trips.NewService(db, userRepo, paySvc, notifySvc, hub, cfg.RouteMaxDetourKm, cfg.AvgSpeedKmh)
+	router := routing.New(routing.Config{
+		Provider: cfg.RoutingProvider, GoogleAPIKey: cfg.GoogleRoutesAPIKey, OSRMURL: cfg.OSRMURL, AvgSpeedKmh: cfg.AvgSpeedKmh,
+	}, rdb)
+	tripSvc := trips.NewService(db, userRepo, paySvc, notifySvc, hub, router, cfg.RouteMaxDetourKm, cfg.AvgSpeedKmh)
 
 	locSvc := location.NewService(rdb, hub)
 	locSvc.SetAudience(tripSvc.Audience)

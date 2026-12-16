@@ -21,6 +21,7 @@ import (
 	"tazu/backend/internal/platform/geo"
 	"tazu/backend/internal/platform/httpx"
 	"tazu/backend/internal/platform/realtime"
+	"tazu/backend/internal/platform/routing"
 )
 
 var (
@@ -42,14 +43,15 @@ type Service struct {
 	payments *payments.Service
 	notify   *notifications.Service
 	hub      *realtime.Hub
+	router   routing.Router
 	matcher  Matcher
 	now      func() time.Time
 }
 
 func NewService(db *gorm.DB, u *users.Repository, p *payments.Service, n *notifications.Service,
-	hub *realtime.Hub, maxDetourKm, avgSpeedKmh float64) *Service {
+	hub *realtime.Hub, router routing.Router, maxDetourKm, avgSpeedKmh float64) *Service {
 	return &Service{
-		db: db, users: u, payments: p, notify: n, hub: hub, now: time.Now,
+		db: db, users: u, payments: p, notify: n, hub: hub, router: router, now: time.Now,
 		matcher: Matcher{MaxDetourMeters: maxDetourKm * 1000, AvgSpeedKmh: avgSpeedKmh, Pricing: p},
 	}
 }
@@ -63,19 +65,40 @@ type CreateTripInput struct {
 	Note        string    `json:"note"`
 }
 
-// CreateTrip posts a trip for riders to find.
-func (s *Service) CreateTrip(ctx context.Context, driverID uint64, in CreateTripInput) (*TripView, error) {
-	if len(in.Stops) < 2 || len(in.Stops) > maxStops {
-		return nil, httpx.NewError(http.StatusBadRequest, fmt.Sprintf("a trip needs a start, an end and at most %d stops", maxStops))
+func validStops(stops []Stop) error {
+	if len(stops) < 2 || len(stops) > maxStops {
+		return httpx.NewError(http.StatusBadRequest, fmt.Sprintf("a trip needs a start, an end and at most %d stops", maxStops))
 	}
-	for i := range in.Stops {
-		in.Stops[i].Address = strings.TrimSpace(in.Stops[i].Address)
-		if !in.Stops[i].Point().Valid() {
-			return nil, httpx.NewError(http.StatusBadRequest, "every stop needs a valid lat and lng")
+	for i := range stops {
+		stops[i].Address = strings.TrimSpace(stops[i].Address)
+		if !stops[i].Point().Valid() {
+			return httpx.NewError(http.StatusBadRequest, "every stop needs a valid lat and lng")
 		}
-		if len(in.Stops[i].Address) > 255 {
-			return nil, httpx.NewError(http.StatusBadRequest, "addresses are limited to 255 characters")
+		if len(stops[i].Address) > 255 {
+			return httpx.NewError(http.StatusBadRequest, "addresses are limited to 255 characters")
 		}
+	}
+	return nil
+}
+
+// RoutePreview is the road route through the stops for the driver's vehicle,
+// so the driver can check it before posting.
+func (s *Service) RoutePreview(ctx context.Context, driverID uint64, stops []Stop) (*routing.Route, error) {
+	if err := validStops(stops); err != nil {
+		return nil, err
+	}
+	vehicle := "bike"
+	if p, err := s.users.DriverProfile(ctx, driverID); err == nil {
+		vehicle = p.VehicleType
+	}
+	return s.router.Route(ctx, Stops(stops).Route(), vehicle)
+}
+
+// CreateTrip posts a trip for riders to find. Its path follows the roads when a
+// routing provider is configured.
+func (s *Service) CreateTrip(ctx context.Context, driverID uint64, in CreateTripInput) (*TripView, error) {
+	if err := validStops(in.Stops); err != nil {
+		return nil, err
 	}
 	now := s.now()
 	if in.DepartureAt.Before(now.Add(-10*time.Minute)) || in.DepartureAt.After(now.Add(searchHorizon)) {
@@ -96,8 +119,11 @@ func (s *Service) CreateTrip(ctx context.Context, driverID uint64, in CreateTrip
 		}
 	}
 	stops := Stops(in.Stops)
-	route := stops.Route()
-	if route.LengthMeters() < 500 {
+	road, err := s.router.Route(ctx, stops.Route(), profile.VehicleType)
+	if err != nil {
+		return nil, err
+	}
+	if road.DistanceMeters < 500 {
 		return nil, httpx.NewError(http.StatusBadRequest, "the trip is too short")
 	}
 	first, last := stops[0], stops[len(stops)-1]
@@ -105,7 +131,8 @@ func (s *Service) CreateTrip(ctx context.Context, driverID uint64, in CreateTrip
 		DriverID: driverID, Status: TripScheduled, VehicleType: profile.VehicleType,
 		OriginLat: first.Lat, OriginLng: first.Lng, OriginAddress: first.Address,
 		DestinationLat: last.Lat, DestinationLng: last.Lng, DestinationAddress: last.Address,
-		Waypoints: stops, DistanceMeters: uint32(math.Round(route.LengthMeters())),
+		Waypoints: stops, RoutePolyline: road.Polyline, RoadRoute: road.Road,
+		DistanceMeters: uint32(math.Round(road.DistanceMeters)), DurationSeconds: uint32(math.Round(road.DurationSeconds)),
 		DepartureAt: in.DepartureAt.UTC(), SeatsTotal: uint8(seats), Note: strings.TrimSpace(in.Note),
 	}
 	if err := s.db.WithContext(ctx).Create(t).Error; err != nil {
@@ -504,7 +531,25 @@ func (s *Service) Quote(ctx context.Context, tripID uint64, pickup, dropoff geo.
 	if !t.Open() {
 		return nil, httpx.NewError(http.StatusConflict, "this trip is over")
 	}
-	return s.matcher.Match(t, pickup, dropoff)
+	m, err := s.matcher.Match(t, pickup, dropoff)
+	if err != nil {
+		return nil, err
+	}
+	return s.roadQuote(ctx, t, pickup, dropoff, m), nil
+}
+
+// roadQuote replaces the estimate with the road distance from pickup to dropoff
+// (and its fare) when a road provider answers; otherwise m is returned as is.
+func (s *Service) roadQuote(ctx context.Context, t *Trip, pickup, dropoff geo.Point, m *Match) *Match {
+	r, err := s.router.Route(ctx, []geo.Point{pickup, dropoff}, t.VehicleType)
+	if err != nil || !r.Road {
+		return m
+	}
+	m.DistanceMeters = uint32(math.Round(r.DistanceMeters))
+	m.EstimatedFare = s.payments.Estimate(r.DistanceMeters)
+	m.RoadDistance = true
+	m.RoutePolyline = r.Polyline
+	return m
 }
 
 type JoinInput struct {
@@ -533,6 +578,7 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 	if err != nil {
 		return nil, err
 	}
+	m = s.roadQuote(ctx, t, in.Pickup, in.Dropoff, m)
 	bid := in.BidAmount
 	if bid == 0 {
 		bid = m.EstimatedFare
@@ -569,7 +615,7 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 		TripID: tripID, RiderID: riderID, Status: JoinPending,
 		PickupLat: in.Pickup.Lat, PickupLng: in.Pickup.Lng, PickupAddress: strings.TrimSpace(in.PickupAddress),
 		DropoffLat: in.Dropoff.Lat, DropoffLng: in.Dropoff.Lng, DropoffAddress: strings.TrimSpace(in.DropoffAddress),
-		PickupAt: pickupAt.UTC(), DistanceMeters: m.DistanceMeters, EstimatedFare: m.EstimatedFare,
+		PickupAt: pickupAt.UTC(), DistanceMeters: m.DistanceMeters, RoadDistance: m.RoadDistance, EstimatedFare: m.EstimatedFare,
 		BidAmount: bid, Currency: m.Currency, Message: strings.TrimSpace(in.Message),
 	}
 	if err := s.db.WithContext(ctx).Create(j).Error; err != nil {

@@ -1,6 +1,12 @@
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/// 1500 -> "25 min", 4500 -> "1 h 15 min".
+String formatDuration(int seconds) {
+  final m = (seconds / 60).round();
+  return m < 60 ? '$m min' : '${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'}';
+}
+
 /// "9:30 PM"
 String formatClock(DateTime t) {
   final h = t.hour % 12 == 0 ? 12 : t.hour % 12;

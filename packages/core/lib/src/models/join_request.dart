@@ -49,6 +49,7 @@ class JoinRequest {
     required this.dropoff,
     required this.pickupAt,
     required this.distanceMeters,
+    this.roadDistance = false,
     required this.estimatedFare,
     required this.bidAmount,
     required this.currency,
@@ -65,6 +66,9 @@ class JoinRequest {
   final Stop dropoff;
   final DateTime pickupAt;
   final int distanceMeters;
+
+  /// [distanceMeters] is the road distance from pickup to dropoff.
+  final bool roadDistance;
 
   /// Minor units: the 22 BDT/km suggestion.
   final int estimatedFare;
@@ -98,6 +102,7 @@ class JoinRequest {
     ),
     pickupAt: DateTime.parse(json['pickup_at'] as String).toLocal(),
     distanceMeters: json['distance_meters'] as int,
+    roadDistance: json['road_distance'] as bool? ?? false,
     estimatedFare: json['estimated_fare'] as int,
     bidAmount: json['bid_amount'] as int,
     currency: json['currency'] as String,

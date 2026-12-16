@@ -2,6 +2,7 @@ package trips
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -35,6 +36,7 @@ var (
 func (h *Handler) TripRoutes(r chi.Router) {
 	r.With(riderOnly).Get("/", h.search)
 	r.With(driverOnly).Post("/", h.create)
+	r.With(driverOnly).Post("/route-preview", h.routePreview)
 	r.With(driverOnly).Get("/mine", h.mine)
 	r.Get("/{id}", h.get)
 	r.With(riderOnly).Post("/{id}/quote", h.quote)
@@ -72,6 +74,25 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, map[string]any{"trip": t})
+}
+
+func (h *Handler) routePreview(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Stops []Stop `json:"stops"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		httpx.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	route, err := h.svc.RoutePreview(r.Context(), caller(r).UserID, body.Stops)
+	if err != nil {
+		httpx.Fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"route_polyline": route.Polyline, "distance_meters": math.Round(route.DistanceMeters),
+		"duration_seconds": math.Round(route.DurationSeconds), "road_route": route.Road,
+	})
 }
 
 func (h *Handler) mine(w http.ResponseWriter, r *http.Request) {

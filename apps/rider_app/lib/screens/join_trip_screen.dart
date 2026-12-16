@@ -163,7 +163,8 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
     final scheme = Theme.of(context).colorScheme;
     final driver = trip.driver;
     final quote = _quote;
-    final route = [for (final st in trip.stops) st.point];
+    final route = trip.path;
+    final mine = quote == null ? const <GeoPoint>[] : decodePolyline(quote.routePolyline);
     return Scaffold(
       appBar: AppBar(title: Text('Leaves ${formatWhen(trip.departureAt)}')),
       body: ListView(
@@ -176,7 +177,10 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
               fit: route,
               lines: [
                 MapLine('route', route),
-                if (_pickup != null && _dropoff != null) MapLine('mine', [_pickup!, _dropoff!], highlight: true),
+                if (mine.length > 1)
+                  MapLine('mine', mine, highlight: true)
+                else if (_pickup != null && _dropoff != null)
+                  MapLine('mine', [_pickup!, _dropoff!], highlight: true),
               ],
               pins: [
                 for (var i = 0; i < trip.stops.length; i++)
@@ -252,11 +256,12 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${formatDistance(quote.distanceMeters)} × '
+                            '${formatDistance(quote.distanceMeters)}${quote.roadDistance ? ' by road' : ''} × '
                             '${formatMoney(quote.farePerKm, quote.currency)}/km',
                           ),
                           Text('The driver should reach your pickup around ${formatClock(quote.pickupEta)}.'),
-                          if (quote.dropoffDetourMeters > 300 || quote.pickupDetourMeters > 300)
+                          if (!quote.roadDistance &&
+                              (quote.dropoffDetourMeters > 300 || quote.pickupDetourMeters > 300))
                             Text(
                               'Includes a ${formatDistance(quote.pickupDetourMeters + quote.dropoffDetourMeters)} '
                               'detour off the driver\'s route.',

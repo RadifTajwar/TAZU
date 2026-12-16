@@ -56,12 +56,13 @@ Module dependencies only point one way: `trips → payments / notifications / us
 Rules the backend enforces:
 
 - **On the way**: pickup and dropoff must each be within `ROUTE_MAX_DETOUR_KM` (2 km) of the route, and the pickup must come before the dropoff in the driver's direction.
-- **Fare estimate**: `FARE_PER_KM` (22 BDT) × the rider's distance, rounded up to a whole taka. The distance is the stretch of route between pickup and dropoff plus the detours to reach them. The estimate is the suggested bid; the rider can bid more or less.
-- **Pickup ETA**: departure time + distance along the route to the pickup at `AVG_SPEED_KMH` (20 km/h). It's the default pickup time.
+- **Road routes**: when the driver posts, the backend asks the routing provider (see "Road routes" below) for the road path through the stops, its road distance and travel time. Riders are matched against that road path.
+- **Fare estimate**: `FARE_PER_KM` (22 BDT) × the rider's **road distance** from pickup to dropoff, rounded up to a whole taka. Search results show an estimate along the driver's path (`~121 BDT` in the app); opening a trip quotes the exact road distance, and that is what the bid is checked against. The estimate is the suggested bid; the rider can bid more or less.
+- **Pickup ETA**: departure time + distance along the road path to the pickup, at the trip's own road speed (or `AVG_SPEED_KMH` without a provider). It's the default pickup time.
 - **Seats**: accepted and on-board riders hold a seat; a seat frees up when a rider is dropped off. When the last seat is taken the other pending bids are rejected. When a rider's bid is accepted, their pending bids on other trips are withdrawn, and they can't bid again until that ride ends.
 - **Privacy**: phone numbers are only shown to the other side once a bid is accepted.
 - **Payment**: cash, at the accepted bid, recorded when the rider is dropped off.
-- Routes are straight lines between the stops the driver tapped, and distances are straight-line. Road routes come with the Directions API (see "Where to go next").
+- Without a routing provider everything still works with straight lines between stops.
 
 ## Prerequisites
 
@@ -122,6 +123,18 @@ melos run format      # dart format (120 columns)
 cd backend && make test vet
 ```
 
+## Road routes
+
+The backend picks a provider from `backend/.env`:
+
+| Setting | Provider | Notes |
+| --- | --- | --- |
+| `GOOGLE_ROUTES_API_KEY` | Google Routes API | Bikes use two-wheeler routing (covers Bangladesh), cars use driving. Create a **server** key in Google Cloud with **Routes API** enabled and restrict it to your server's IP. It's billed per request; road answers are cached in Redis for 7 days. |
+| `OSRM_URL` | Your own [OSRM](https://project-osrm.org) server | Free, from OpenStreetMap. Run it with Docker from the Bangladesh extract on Geofabrik, then set `OSRM_URL=http://localhost:5000`. |
+| neither | Straight lines | Distances and fares use straight lines between points. |
+
+If the provider fails, the backend falls back to straight lines rather than blocking the trip, and logs a warning.
+
 ## Maps (Google Maps)
 
 The map is `TazuMap` in `tazu_core`, the only place that imports `google_maps_flutter`, so switching to Mapbox later only touches that file.
@@ -153,13 +166,14 @@ All routes are under `/api/v1` and take/return JSON. Authenticated routes need `
 | PUT | `/users/me/fcm-token` | any | `{token}` push target for this device |
 | PUT | `/users/me/vehicle` | driver | `{vehicle_type, vehicle_model, vehicle_plate}` |
 | POST | `/drivers/me/location` | driver | `{lat, lng, heading}` HTTP fallback for the WebSocket |
-| POST | `/trips/` | driver | `{stops: [{lat, lng, address}], departure_at, seats, note}`: stops are start, via..., end |
+| POST | `/trips/route-preview` | driver | `{stops}` returns the road route `{route_polyline, distance_meters, duration_seconds, road_route}` before posting |
+| POST | `/trips/` | driver | `{stops: [{lat, lng, address}], departure_at, seats, note}`: stops are start, via..., end. The trip gets its road path (`route_polyline`, encoded polyline), road `distance_meters` and `duration_seconds` |
 | GET | `/trips/mine` | driver | Upcoming and running trips with `pending_count`; `?past=true` for finished ones |
 | GET | `/trips/{id}/requests` | driver | Every bid on the trip, with the rider |
 | POST | `/trips/{id}/start`, `/complete`, `/cancel` | driver | Trip lifecycle |
 | GET | `/trips/` | rider | Open trips with free seats. Add `pickup_lat, pickup_lng, dropoff_lat, dropoff_lng` to get only trips going your way, each with `match` (distance, pickup ETA, estimate). Optional `at` (RFC 3339) keeps trips passing within 2 h of it |
 | GET | `/trips/{id}` | any | One trip (riders: open ones or ones they bid on; drivers: their own) |
-| POST | `/trips/{id}/quote` | rider | `{pickup, dropoff}` returns the `match` without bidding |
+| POST | `/trips/{id}/quote` | rider | `{pickup, dropoff}` returns the `match` with the road distance (`road_distance: true`) and the rider's road path, without bidding |
 | POST | `/trips/{id}/join` | rider | `{pickup, pickup_address, dropoff, dropoff_address, pickup_at?, bid_amount?, message}` sends a bid (defaults: the ETA and the estimate) |
 | GET | `/trips/{id}/driver-location` | rider | Driver's last position, once your bid is accepted |
 | GET | `/joins/mine` | rider | Your bids with their trips and drivers |
@@ -189,12 +203,12 @@ Connect to `ws://host:8080/ws?token=<jwt>`. Every message is `{"type": "...", "d
 | --- | --- | --- |
 | `driver:<id>` | hash | Last position (`lat`, `lng`, `heading`, `at`). Expires 2 min after the last update |
 | `otp:<role>:<phone>` | string | Pending login code (5 min) |
+| `route:<provider>:<vehicle>:<points>` | string | Cached road route (7 days) |
 
 ## Where to go next
 
 Roughly in order of need:
 
-- Road routes: draw the trip with the Directions API polyline, match riders against it, and use road distance for the fare instead of straight lines.
 - Address search and reverse geocoding (Places API), so stops get names without typing.
 - Counter-offers (the driver proposes a price back) and ratings.
 - Reminders before departure, and auto-closing trips nobody started.

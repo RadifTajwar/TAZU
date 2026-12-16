@@ -14,7 +14,10 @@ Map<String, dynamic> tripJson({Map<String, dynamic>? match}) => {
     {'lat': 23.7236, 'lng': 90.3985, 'address': 'Chankharpul'},
     {'lat': 23.7806, 'lng': 90.4163, 'address': 'Gulshan 1'},
   ],
+  'route_polyline': '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
   'distance_meters': 10568,
+  'duration_seconds': 1500,
+  'road_route': true,
   'departure_at': '2026-12-16T15:00:00Z',
   'seats_total': 1,
   'seats_taken': 0,
@@ -33,6 +36,7 @@ Map<String, dynamic> tripJson({Map<String, dynamic>? match}) => {
 
 const matchJson = {
   'distance_meters': 5470,
+  'road_distance': true,
   'pickup_detour_meters': 0,
   'dropoff_detour_meters': 1134,
   'pickup_eta': '2026-12-16T15:12:00Z',
@@ -54,6 +58,20 @@ void main() {
     expect(trip.match!.estimatedFare, 12100);
     expect(formatMoney(trip.match!.farePerKm, 'BDT'), '22 BDT');
     expect(trip.departureAt.isUtc, isFalse);
+    expect(trip.roadRoute, isTrue);
+    expect(trip.path.length, 3);
+    expect(trip.match!.roadDistance, isTrue);
+  });
+
+  test('decodePolyline reads Google polylines and falls back to stops', () {
+    final pts = decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+    expect(pts.map((p) => [p.lat, p.lng]), [
+      [38.5, -120.2],
+      [40.7, -120.95],
+      [43.252, -126.453],
+    ]);
+    final straight = Trip.fromJson({...tripJson(), 'route_polyline': ''});
+    expect(straight.path.map((p) => p.lat), [23.7104, 23.7236, 23.7806]);
   });
 
   test('JoinRequest.fromJson parses a bid with its trip', () {
@@ -96,6 +114,9 @@ void main() {
     expect(formatMoney(12150, 'BDT'), '121.50 BDT');
     expect(formatDistance(800), '800 m');
     expect(formatDistance(5470), '5.5 km');
+    expect(formatDuration(1500), '25 min');
+    expect(formatDuration(4500), '1 h 15 min');
+    expect(formatDuration(7200), '2 h');
     final now = DateTime(2026, 12, 16, 10);
     expect(formatWhen(DateTime(2026, 12, 16, 21), now: now), 'Today, 9:00 PM');
     expect(formatWhen(DateTime(2026, 12, 17, 0, 5), now: now), 'Tomorrow, 12:05 AM');

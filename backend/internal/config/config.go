@@ -31,8 +31,13 @@ type Config struct {
 	FarePerKm int64
 	// RouteMaxDetourKm is how far a rider's pickup or dropoff may be from the driver's route.
 	RouteMaxDetourKm float64
-	// AvgSpeedKmh estimates when the driver reaches a pickup point along the route.
+	// AvgSpeedKmh estimates travel time when no road provider gives one.
 	AvgSpeedKmh float64
+
+	// Road routing: "google", "osrm", "straight", or empty to pick from the keys below.
+	RoutingProvider    string
+	GoogleRoutesAPIKey string
+	OSRMURL            string
 
 	Currency string
 
@@ -64,6 +69,10 @@ func Load() Config {
 		FarePerKm:        int64(getInt("FARE_PER_KM", 22)),
 		RouteMaxDetourKm: getFloat("ROUTE_MAX_DETOUR_KM", 2),
 		AvgSpeedKmh:      getFloat("AVG_SPEED_KMH", 20),
+
+		RoutingProvider:    get("ROUTING_PROVIDER", ""),
+		GoogleRoutesAPIKey: get("GOOGLE_ROUTES_API_KEY", ""),
+		OSRMURL:            get("OSRM_URL", ""),
 
 		Currency: get("CURRENCY", "BDT"),
 
