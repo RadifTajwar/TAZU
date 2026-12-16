@@ -5,6 +5,7 @@ import 'screens/home_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  TazuMap.userAgentPackageName = 'app.tazu.driver_app';
   final services = TazuServices.create(UserRole.driver);
   runApp(DriverApp(services: services));
 }

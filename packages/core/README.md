@@ -11,7 +11,7 @@ Shared code for the rider and driver apps:
 | `realtime/` | `RealtimeClient`: WebSocket with auto-reconnect |
 | `push/` | `PushService`: FCM placeholder |
 | `location/` | `LocationService`: GPS permission, current position, stream |
-| `maps/` | `TazuMap`: Google Maps behind TAZU types (pins, route lines, fit to points) |
+| `maps/` | `TazuMap`: OpenStreetMap (flutter_map) behind TAZU types (pins, route lines, 1 km corridor, fit to points, my location) |
 | `theme/` | `TazuTheme` |
 | `widgets/` | `PhoneLoginScreen`, `RegisterScreen`, `SessionGate` (splash / login / sign-up / home), `RouteSummary` |
 | `format.dart` | Money (whole taka), distance and time formatting |

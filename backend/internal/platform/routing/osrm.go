@@ -12,9 +12,10 @@ import (
 	"tazu/backend/internal/platform/geo"
 )
 
-// OSRM calls a self-hosted OSRM server (free, built from OpenStreetMap data,
-// e.g. the Bangladesh extract from Geofabrik). The public demo server is not
-// for production use.
+// OSRM calls an OSRM server: free road routing on OpenStreetMap data. In
+// development this is the public demo server (router.project-osrm.org, light
+// use only); for real traffic run your own from the Bangladesh extract
+// (scripts/osrm-bangladesh.sh).
 type OSRM struct {
 	BaseURL string // e.g. http://osrm:5000
 	Client  *http.Client
@@ -37,6 +38,8 @@ func (o OSRM) Route(ctx context.Context, stops []geo.Point, _ string) (*Route, e
 	if err != nil {
 		return nil, err
 	}
+	// The public server asks clients to identify themselves.
+	req.Header.Set("User-Agent", "tazu-backend/0.1")
 	res, err := client(o.Client).Do(req)
 	if err != nil {
 		return nil, err

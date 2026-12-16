@@ -88,6 +88,10 @@ func TestOSRM(t *testing.T) {
 			http.Error(w, r.URL.Path, http.StatusBadRequest)
 			return
 		}
+		if !strings.HasPrefix(r.UserAgent(), "tazu-backend/") {
+			http.Error(w, "missing User-Agent", http.StatusForbidden)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": "Ok", "routes": []any{map[string]any{
 			"distance": 11800.5, "duration": 1500, "geometry": Encode(dhaka),
 		}}})

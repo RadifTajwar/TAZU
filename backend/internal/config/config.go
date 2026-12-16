@@ -73,7 +73,7 @@ func Load() Config {
 
 		RoutingProvider:    get("ROUTING_PROVIDER", ""),
 		GoogleRoutesAPIKey: get("GOOGLE_ROUTES_API_KEY", ""),
-		OSRMURL:            get("OSRM_URL", ""),
+		OSRMURL:            get("OSRM_URL", PublicOSRM),
 
 		Currency: get("CURRENCY", "BDT"),
 
@@ -118,3 +118,8 @@ func getDuration(key string, def time.Duration) time.Duration {
 	}
 	return def
 }
+
+// PublicOSRM is the free OSRM demo server (OpenStreetMap data, car profile).
+// Fine for development; its usage policy allows light use only, so run your
+// own OSRM (scripts/osrm-bangladesh.sh) before real traffic.
+const PublicOSRM = "https://router.project-osrm.org"

@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/geo_point.dart';
@@ -36,10 +39,13 @@ class MapCorridor {
   final double halfWidthMeters;
 }
 
-/// Google Maps wrapped behind TAZU's own types, so the apps never import the
-/// maps SDK directly and a switch to Mapbox only touches this file.
+/// OpenStreetMap (via flutter_map) wrapped behind TAZU's own types, so the apps
+/// never import a maps SDK directly and a switch of map provider only touches this file.
 ///
-/// The API key lives in the native projects: see the README ("Maps").
+/// No API key is needed. Tiles come from [tileUrl]; the default is the public
+/// OpenStreetMap server, which is fine for development but has a fair-use
+/// policy (https://operations.osmfoundation.org/policies/tiles/). For production
+/// point [tileUrl] at a paid or self-hosted tile server.
 class TazuMap extends StatefulWidget {
   const TazuMap({
     super.key,
@@ -53,6 +59,12 @@ class TazuMap extends StatefulWidget {
     this.zoom = 14,
   });
 
+  /// Raster tile URL template.
+  static String tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+  /// Sent in the User-Agent of tile requests, as the OSM tile policy asks.
+  static String userAgentPackageName = 'app.tazu';
+
   final GeoPoint center;
   final List<MapPin> pins;
   final List<MapLine> lines;
@@ -63,6 +75,9 @@ class TazuMap extends StatefulWidget {
   /// When not empty, the camera zooms to show all of these points.
   final List<GeoPoint> fit;
   final ValueChanged<GeoPoint>? onTap;
+
+  /// Shows a blue dot at the device's position (only if location permission
+  /// was already granted; the map never asks for it) and a button to center on it.
   final bool showMyLocation;
   final double zoom;
 
@@ -71,7 +86,28 @@ class TazuMap extends StatefulWidget {
 }
 
 class _TazuMapState extends State<TazuMap> {
-  GoogleMapController? _controller;
+  final _controller = MapController();
+  var _ready = false;
+  StreamSubscription<Position>? _positionSub;
+  LatLng? _me;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showMyLocation) _watchMe();
+  }
+
+  Future<void> _watchMe() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always && permission != LocationPermission.whileInUse) return;
+      if (!mounted) return;
+      _positionSub = Geolocator.getPositionStream(locationSettings: const LocationSettings(distanceFilter: 10))
+          .listen((p) => setState(() => _me = LatLng(p.latitude, p.longitude)), onError: (_) {});
+    } catch (_) {
+      // No location plugin (tests) or location turned off: just no blue dot.
+    }
+  }
 
   @override
   void didUpdateWidget(TazuMap old) {
@@ -79,7 +115,7 @@ class _TazuMapState extends State<TazuMap> {
     if (!_samePoints(old.fit, widget.fit) && widget.fit.isNotEmpty) {
       _fit();
     } else if (widget.fit.isEmpty && (old.center.lat != widget.center.lat || old.center.lng != widget.center.lng)) {
-      _controller?.animateCamera(CameraUpdate.newLatLng(_latLng(widget.center)));
+      if (_ready) _controller.move(_latLng(widget.center), _controller.camera.zoom);
     }
   }
 
@@ -93,93 +129,139 @@ class _TazuMapState extends State<TazuMap> {
 
   void _fit() {
     final pts = widget.fit;
-    if (_controller == null || pts.isEmpty) return;
+    if (!_ready || pts.isEmpty) return;
     if (pts.length == 1) {
-      _controller!.animateCamera(CameraUpdate.newLatLngZoom(_latLng(pts.first), widget.zoom));
+      _controller.move(_latLng(pts.first), widget.zoom);
       return;
     }
-    var south = pts.first.lat, north = pts.first.lat, west = pts.first.lng, east = pts.first.lng;
-    for (final p in pts) {
-      if (p.lat < south) south = p.lat;
-      if (p.lat > north) north = p.lat;
-      if (p.lng < west) west = p.lng;
-      if (p.lng > east) east = p.lng;
-    }
-    _controller!.animateCamera(
-      CameraUpdate.newLatLngBounds(LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)), 56),
+    _controller.fitCamera(
+      CameraFit.bounds(
+        bounds: LatLngBounds.fromPoints([for (final p in pts) _latLng(p)]),
+        padding: const EdgeInsets.all(56),
+        maxZoom: 17,
+      ),
     );
   }
 
   static LatLng _latLng(GeoPoint p) => LatLng(p.lat, p.lng);
 
-  static double _hue(PinKind kind) => switch (kind) {
-    PinKind.origin => BitmapDescriptor.hueGreen,
-    PinKind.stop => BitmapDescriptor.hueYellow,
-    PinKind.destination => BitmapDescriptor.hueRed,
-    PinKind.pickup => BitmapDescriptor.hueCyan,
-    PinKind.dropoff => BitmapDescriptor.hueViolet,
-    PinKind.driver => BitmapDescriptor.hueAzure,
+  static Color _pinColor(PinKind kind) => switch (kind) {
+    PinKind.origin => const Color(0xFF2E7D32),
+    PinKind.stop => const Color(0xFFF9A825),
+    PinKind.destination => const Color(0xFFC62828),
+    PinKind.pickup => const Color(0xFF00838F),
+    PinKind.dropoff => const Color(0xFF6A1B9A),
+    PinKind.driver => const Color(0xFF1565C0),
   };
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return GoogleMap(
-      initialCameraPosition: CameraPosition(target: _latLng(widget.center), zoom: widget.zoom),
-      myLocationEnabled: widget.showMyLocation,
-      myLocationButtonEnabled: widget.showMyLocation,
-      zoomControlsEnabled: false,
-      onMapCreated: (c) {
-        _controller = c;
-        // Give the map a frame to lay out before fitting bounds.
-        Future<void>.delayed(const Duration(milliseconds: 300), _fit);
-      },
-      onTap: widget.onTap == null ? null : (p) => widget.onTap!(GeoPoint(p.latitude, p.longitude)),
-      markers: {
-        for (final pin in widget.pins)
-          Marker(
-            markerId: MarkerId(pin.id),
-            position: _latLng(pin.point),
-            icon: BitmapDescriptor.defaultMarkerWithHue(_hue(pin.kind)),
-            infoWindow: InfoWindow(title: pin.title),
+    return Stack(
+      children: [
+        FlutterMap(
+          mapController: _controller,
+          options: MapOptions(
+            initialCenter: _latLng(widget.center),
+            initialZoom: widget.zoom,
+            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+            onMapReady: () {
+              _ready = true;
+              _fit();
+            },
+            onTap: widget.onTap == null ? null : (_, p) => widget.onTap!(GeoPoint(p.latitude, p.longitude)),
           ),
-      },
-      circles: _corridorCircles(scheme.primary),
-      polylines: {
-        for (final line in widget.lines)
-          Polyline(
-            polylineId: PolylineId(line.id),
-            points: [for (final p in line.points) _latLng(p)],
-            width: line.highlight ? 7 : 4,
-            color: line.highlight ? scheme.primary : scheme.outline,
-            zIndex: line.highlight ? 1 : 0,
+          children: [
+            TileLayer(urlTemplate: TazuMap.tileUrl, userAgentPackageName: TazuMap.userAgentPackageName),
+            CircleLayer(circles: _corridorCircles(scheme.primary)),
+            PolylineLayer(
+              polylines: [
+                // Normal lines first so the highlighted one is drawn on top.
+                for (final line in [
+                  ...widget.lines.where((l) => !l.highlight),
+                  ...widget.lines.where((l) => l.highlight),
+                ])
+                  Polyline(
+                    points: [for (final p in line.points) _latLng(p)],
+                    strokeWidth: line.highlight ? 6 : 4,
+                    color: line.highlight ? scheme.primary : scheme.outline,
+                  ),
+              ],
+            ),
+            if (_me != null)
+              CircleLayer(
+                circles: [
+                  CircleMarker(
+                    point: _me!,
+                    radius: 8,
+                    color: const Color(0xFF1E88E5),
+                    borderColor: const Color(0xFFFFFFFF),
+                    borderStrokeWidth: 2,
+                  ),
+                ],
+              ),
+            MarkerLayer(
+              markers: [
+                for (final pin in widget.pins)
+                  Marker(
+                    key: ValueKey(pin.id),
+                    point: _latLng(pin.point),
+                    width: 40,
+                    height: 40,
+                    alignment: pin.kind == PinKind.driver ? Alignment.center : Alignment.topCenter,
+                    child: _Pin(color: _pinColor(pin.kind), title: pin.title, driver: pin.kind == PinKind.driver),
+                  ),
+              ],
+            ),
+            SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
+          ],
+        ),
+        if (_me != null)
+          Positioned(
+            right: 12,
+            top: 12,
+            child: FloatingActionButton.small(
+              heroTag: null,
+              tooltip: 'My location',
+              onPressed: () => _controller.move(_me!, math.max(_controller.camera.zoom, 15)),
+              child: const Icon(Icons.my_location),
+            ),
           ),
-      },
+      ],
     );
   }
 
-  Set<Circle> _corridorCircles(Color color) {
+  List<CircleMarker> _corridorCircles(Color color) {
     final c = widget.corridor;
-    if (c == null || c.path.length < 2) return const {};
+    if (c == null || c.path.length < 2) return const [];
     final r = c.halfWidthMeters;
     // Circles every 0.6 radius keep the band's edge within ~5% of its true width.
     final centers = samplePath(c.path, math.max(r * 0.6, 50));
-    return {
-      for (var i = 0; i < centers.length; i++)
-        Circle(
-          circleId: CircleId('corridor$i'),
-          center: _latLng(centers[i]),
-          radius: r,
-          strokeWidth: 0,
-          fillColor: color.withValues(alpha: 0.06),
-          consumeTapEvents: false,
-        ),
-    };
+    return [
+      for (final p in centers)
+        CircleMarker(point: _latLng(p), radius: r, useRadiusInMeter: true, color: color.withValues(alpha: 0.06)),
+    ];
   }
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _positionSub?.cancel();
+    _controller.dispose();
     super.dispose();
+  }
+}
+
+class _Pin extends StatelessWidget {
+  const _Pin({required this.color, this.title, this.driver = false});
+
+  final Color color;
+  final String? title;
+  final bool driver;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(driver ? Icons.navigation : Icons.location_on, color: color, size: 40);
+    final t = title;
+    return t == null || t.isEmpty ? icon : Tooltip(message: t, triggerMode: TooltipTriggerMode.tap, child: icon);
   }
 }

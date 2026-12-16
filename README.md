@@ -123,27 +123,24 @@ melos run format      # dart format (120 columns)
 cd backend && make test vet
 ```
 
-## Road routes
+## Road routes (OSRM, free)
 
-The backend picks a provider from `backend/.env`:
+Routes, distances and times come from [OSRM](https://project-osrm.org) on OpenStreetMap data. No account or card is needed. The backend picks a provider from `backend/.env`:
 
 | Setting | Provider | Notes |
 | --- | --- | --- |
-| `GOOGLE_ROUTES_API_KEY` | Google Routes API | Bikes use two-wheeler routing (covers Bangladesh), cars use driving. Create a **server** key in Google Cloud with **Routes API** enabled and restrict it to your server's IP. It's billed per request; road answers are cached in Redis for 7 days. |
-| `OSRM_URL` | Your own [OSRM](https://project-osrm.org) server | Free, from OpenStreetMap. Run it with Docker from the Bangladesh extract on Geofabrik, then set `OSRM_URL=http://localhost:5000`. |
-| neither | Straight lines | Distances and fares use straight lines between points. |
+| `OSRM_URL` empty (default) | Public OSRM demo server, `router.project-osrm.org` | Works out of the box. Fine for development, but its usage policy allows light use only, and it has no motorbike profile (car routing is used for bikes, which matches Dhaka roads well enough). |
+| `OSRM_URL=http://localhost:5000` | Your own OSRM with the Bangladesh map | Build it once with `./scripts/osrm-bangladesh.sh` (downloads the Bangladesh extract from Geofabrik, needs Docker and ~6 GB free RAM, 10 to 20 minutes), then `docker compose --profile osrm up -d`. Use this before real traffic. |
+| `GOOGLE_ROUTES_API_KEY` | Google Routes API (optional, paid) | Used instead of OSRM when set. Bikes get two-wheeler routing. Needs a Google Cloud billing account. |
+| `ROUTING_PROVIDER=straight` | Straight lines | No network calls; distances and fares use straight lines between points. |
 
-If the provider fails, the backend falls back to straight lines rather than blocking the trip, and logs a warning.
+Road answers are cached in Redis for 7 days. If the provider fails, the backend falls back to straight lines rather than blocking the trip, and logs a warning.
 
-## Maps (Google Maps)
+## Maps (OpenStreetMap, free)
 
-The map is `TazuMap` in `tazu_core`, the only place that imports `google_maps_flutter`, so switching to Mapbox later only touches that file.
+The map is `TazuMap` in `tazu_core`, the only place that imports a map library ([flutter_map](https://pub.dev/packages/flutter_map)), so a later switch to Mapbox or Google Maps only touches that file. It draws OpenStreetMap tiles and needs **no API key** and no native setup.
 
-1. Create an API key in Google Cloud with **Maps SDK for Android** and **Maps SDK for iOS** enabled.
-2. Android: add `MAPS_API_KEY=your-key` to `apps/<app>/android/local.properties` (git-ignored), or export `MAPS_API_KEY`.
-3. iOS: create `apps/<app>/ios/Flutter/Secrets.xcconfig` (git-ignored) containing `MAPS_API_KEY=your-key`.
-
-Without a key the apps still run; the map area is just blank.
+The default tiles come from the public `tile.openstreetmap.org` server, which is fine for development but has a [fair-use policy](https://operations.osmfoundation.org/policies/tiles/) and requires the "© OpenStreetMap contributors" credit shown on the map. Before release, point `TazuMap.tileUrl` (set it in each app's `main.dart`) at a tile provider with a production plan (for example MapTiler, Stadia Maps or Thunderforest, which have free tiers) or a self-hosted tile server.
 
 ## Push notifications (FCM)
 
@@ -209,7 +206,7 @@ Connect to `ws://host:8080/ws?token=<jwt>`. Every message is `{"type": "...", "d
 
 Roughly in order of need:
 
-- Address search and reverse geocoding (Places API), so stops get names without typing.
+- Address search and reverse geocoding (for example Nominatim or Photon on OpenStreetMap data), so stops get names without typing.
 - Counter-offers (the driver proposes a price back) and ratings.
 - Reminders before departure, and auto-closing trips nobody started.
 - Background location for drivers during trips (Android foreground service, iOS background mode).
