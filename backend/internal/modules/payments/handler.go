@@ -8,33 +8,33 @@ import (
 	"tazu/backend/internal/platform/httpx"
 )
 
-// RideAccess reports whether the caller may see a ride (owned by the rides module).
-type RideAccess func(r *http.Request, rideID uint64) error
+// JoinAccess reports whether the caller may see a join request (owned by the trips module).
+type JoinAccess func(r *http.Request, joinID uint64) error
 
 type Handler struct {
 	svc    *Service
-	access RideAccess
+	access JoinAccess
 }
 
-func NewHandler(svc *Service, access RideAccess) *Handler { return &Handler{svc: svc, access: access} }
+func NewHandler(svc *Service, access JoinAccess) *Handler { return &Handler{svc: svc, access: access} }
 
 // Routes mounts under /payments (authenticated).
 func (h *Handler) Routes(r chi.Router) {
-	r.Get("/rides/{rideID}", h.forRide)
-	// TODO: POST /rides/{rideID}/checkout and a gateway webhook for card and wallet payments.
+	r.Get("/joins/{joinID}", h.forJoin)
+	// TODO: card and wallet payments (bKash, Nagad) with a gateway webhook.
 }
 
-func (h *Handler) forRide(w http.ResponseWriter, r *http.Request) {
-	id, err := httpx.IDParam(r, "rideID")
+func (h *Handler) forJoin(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.IDParam(r, "joinID")
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "invalid ride id")
+		httpx.Error(w, http.StatusBadRequest, "invalid join request id")
 		return
 	}
 	if err := h.access(r, id); err != nil {
 		httpx.Fail(w, err)
 		return
 	}
-	p, err := h.svc.ForRide(r.Context(), id)
+	p, err := h.svc.ForJoin(r.Context(), id)
 	if err != nil {
 		httpx.Fail(w, err)
 		return

@@ -1,15 +1,13 @@
-// Package location tracks live driver positions and availability in Redis.
+// Package location tracks drivers' live positions in Redis and forwards them
+// to the riders sharing the driver's trip.
 //
 // Redis layout:
 //
-//	drivers:geo:<vehicle>   GEO set of drivers who are online, by vehicle type
-//	driver:<id>             hash: vehicle, status (online|busy), lat, lng, heading,
-//	                        ride_id, rider_id. Expires after StaleAfter without updates.
+//	driver:<id>   hash: lat, lng, heading, at (unix seconds). Expires after StaleAfter.
 package location
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -23,128 +21,75 @@ import (
 
 const StaleAfter = 2 * time.Minute
 
-const (
-	StatusOnline = "online"
-	StatusBusy   = "busy"
-)
+var ErrUnknown = httpx.NewError(http.StatusNotFound, "driver location not known yet")
 
-var ErrOffline = httpx.NewError(http.StatusConflict, "driver is offline")
-
-func GeoKey(vehicle string) string    { return "drivers:geo:" + vehicle }
 func StateKey(driverID uint64) string { return "driver:" + strconv.FormatUint(driverID, 10) }
 
-type State struct {
-	DriverID uint64
-	Vehicle  string
-	Status   string
-	Position geo.Point
-	Heading  float64
-	RideID   uint64
-	RiderID  uint64
+// Audience returns the driver's running trip and the riders who should see the
+// driver move (accepted or on board). tripID is 0 when the driver has no running trip.
+type Audience func(ctx context.Context, driverID uint64) (tripID uint64, riderIDs []uint64, err error)
+
+type Position struct {
+	DriverID uint64    `json:"driver_id"`
+	Lat      float64   `json:"lat"`
+	Lng      float64   `json:"lng"`
+	Heading  float64   `json:"heading"`
+	At       time.Time `json:"at"`
 }
 
 type Service struct {
-	rdb *redis.Client
-	hub *realtime.Hub
+	rdb      *redis.Client
+	hub      *realtime.Hub
+	audience Audience
 }
 
 func NewService(rdb *redis.Client, hub *realtime.Hub) *Service {
 	return &Service{rdb: rdb, hub: hub}
 }
 
-func (s *Service) GoOnline(ctx context.Context, driverID uint64, vehicle string, p geo.Point) error {
-	key := StateKey(driverID)
-	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.HSet(ctx, key, "vehicle", vehicle, "status", StatusOnline, "lat", p.Lat, "lng", p.Lng)
-		pipe.Expire(ctx, key, StaleAfter)
-		pipe.GeoAdd(ctx, GeoKey(vehicle), &redis.GeoLocation{Name: strconv.FormatUint(driverID, 10), Latitude: p.Lat, Longitude: p.Lng})
-		return nil
-	})
-	return err
-}
+// SetAudience wires in the trips module (set once at startup, before serving).
+func (s *Service) SetAudience(a Audience) { s.audience = a }
 
-func (s *Service) GoOffline(ctx context.Context, driverID uint64) error {
-	st, err := s.State(ctx, driverID)
-	if errors.Is(err, ErrOffline) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if st.Status == StatusBusy {
-		return httpx.NewError(http.StatusConflict, "finish the current ride before going offline")
-	}
-	_, err = s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.ZRem(ctx, GeoKey(st.Vehicle), strconv.FormatUint(driverID, 10))
-		pipe.Del(ctx, StateKey(driverID))
-		return nil
-	})
-	return err
-}
-
-// Update records a new position and forwards it to the rider of the active ride, if any.
+// Update records a new position and forwards it to the riders on the driver's running trip.
 func (s *Service) Update(ctx context.Context, driverID uint64, p geo.Point, heading float64) error {
-	st, err := s.State(ctx, driverID)
-	if err != nil {
-		return err
-	}
 	key := StateKey(driverID)
-	_, err = s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.HSet(ctx, key, "lat", p.Lat, "lng", p.Lng, "heading", heading)
+	now := time.Now()
+	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		pipe.HSet(ctx, key, "lat", p.Lat, "lng", p.Lng, "heading", heading, "at", now.Unix())
 		pipe.Expire(ctx, key, StaleAfter)
-		pipe.GeoAdd(ctx, GeoKey(st.Vehicle), &redis.GeoLocation{Name: strconv.FormatUint(driverID, 10), Latitude: p.Lat, Longitude: p.Lng})
 		return nil
 	})
-	if err != nil {
+	if err != nil || s.audience == nil {
 		return err
 	}
-	if st.RiderID != 0 {
-		s.hub.SendToUser(st.RiderID, realtime.NewEvent("driver.location", map[string]any{
-			"ride_id": st.RideID, "driver_id": driverID, "lat": p.Lat, "lng": p.Lng, "heading": heading,
-		}))
+	// TODO: cache the audience in Redis when trips get busy; this reads MySQL on every fix.
+	tripID, riders, err := s.audience(ctx, driverID)
+	if err != nil || tripID == 0 {
+		return err
+	}
+	ev := realtime.NewEvent("driver.location", map[string]any{
+		"trip_id": tripID, "driver_id": driverID, "lat": p.Lat, "lng": p.Lng, "heading": heading,
+	})
+	for _, id := range riders {
+		s.hub.SendToUser(id, ev)
 	}
 	return nil
 }
 
-// SetBusy marks the driver as on a ride, so matching skips them and their
-// position updates are forwarded to riderID. Fails if the driver isn't free.
-func (s *Service) SetBusy(ctx context.Context, driverID, rideID, riderID uint64) error {
-	st, err := s.State(ctx, driverID)
-	if err != nil {
-		return err
-	}
-	if st.Status != StatusOnline {
-		return httpx.NewError(http.StatusConflict, "driver already has a ride")
-	}
-	return s.rdb.HSet(ctx, StateKey(driverID), "status", StatusBusy, "ride_id", rideID, "rider_id", riderID).Err()
-}
-
-// SetAvailable returns the driver to the matching pool after a ride ends.
-func (s *Service) SetAvailable(ctx context.Context, driverID uint64) error {
-	key := StateKey(driverID)
-	if n, _ := s.rdb.Exists(ctx, key).Result(); n == 0 {
-		return nil // went stale meanwhile; they'll go online again from the app
-	}
-	pipe := s.rdb.TxPipeline()
-	pipe.HSet(ctx, key, "status", StatusOnline)
-	pipe.HDel(ctx, key, "ride_id", "rider_id")
-	_, err := pipe.Exec(ctx)
-	return err
-}
-
-func (s *Service) State(ctx context.Context, driverID uint64) (*State, error) {
+// Last returns the driver's last known position.
+func (s *Service) Last(ctx context.Context, driverID uint64) (*Position, error) {
 	m, err := s.rdb.HGetAll(ctx, StateKey(driverID)).Result()
 	if err != nil {
 		return nil, err
 	}
 	if len(m) == 0 {
-		return nil, ErrOffline
+		return nil, ErrUnknown
 	}
-	st := &State{DriverID: driverID, Vehicle: m["vehicle"], Status: m["status"]}
-	st.Position.Lat, _ = strconv.ParseFloat(m["lat"], 64)
-	st.Position.Lng, _ = strconv.ParseFloat(m["lng"], 64)
-	st.Heading, _ = strconv.ParseFloat(m["heading"], 64)
-	st.RideID, _ = strconv.ParseUint(m["ride_id"], 10, 64)
-	st.RiderID, _ = strconv.ParseUint(m["rider_id"], 10, 64)
-	return st, nil
+	pos := &Position{DriverID: driverID}
+	pos.Lat, _ = strconv.ParseFloat(m["lat"], 64)
+	pos.Lng, _ = strconv.ParseFloat(m["lng"], 64)
+	pos.Heading, _ = strconv.ParseFloat(m["heading"], 64)
+	at, _ := strconv.ParseInt(m["at"], 10, 64)
+	pos.At = time.Unix(at, 0)
+	return pos, nil
 }

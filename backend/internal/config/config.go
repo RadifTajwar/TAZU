@@ -27,8 +27,12 @@ type Config struct {
 	DevOTPCode string
 	OTPTTL     time.Duration
 
-	MatchRadiusKm   float64
-	MatchMaxDrivers int
+	// FarePerKm is the suggested price per km of the rider's segment, in whole currency units (22 BDT).
+	FarePerKm int64
+	// RouteMaxDetourKm is how far a rider's pickup or dropoff may be from the driver's route.
+	RouteMaxDetourKm float64
+	// AvgSpeedKmh estimates when the driver reaches a pickup point along the route.
+	AvgSpeedKmh float64
 
 	Currency string
 
@@ -57,8 +61,9 @@ func Load() Config {
 		DevOTPCode: get("DEV_OTP_CODE", ""),
 		OTPTTL:     getDuration("OTP_TTL", 5*time.Minute),
 
-		MatchRadiusKm:   getFloat("MATCH_RADIUS_KM", 3),
-		MatchMaxDrivers: getInt("MATCH_MAX_DRIVERS", 5),
+		FarePerKm:        int64(getInt("FARE_PER_KM", 22)),
+		RouteMaxDetourKm: getFloat("ROUTE_MAX_DETOUR_KM", 2),
+		AvgSpeedKmh:      getFloat("AVG_SPEED_KMH", 20),
 
 		Currency: get("CURRENCY", "BDT"),
 

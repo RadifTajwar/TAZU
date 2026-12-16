@@ -75,18 +75,19 @@ func (h *Handler) setFCMToken(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		VehicleType  string `json:"vehicle_type"`
+		VehicleModel string `json:"vehicle_model"`
 		VehiclePlate string `json:"vehicle_plate"`
 	}
 	if err := httpx.Decode(r, &body); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if body.VehicleType != "bike" && body.VehicleType != "car" {
-		httpx.Error(w, http.StatusBadRequest, "vehicle_type must be bike or car")
+	if msg := auth.ValidateVehicle(body.VehicleType, body.VehicleModel, body.VehiclePlate); msg != "" {
+		httpx.Error(w, http.StatusBadRequest, msg)
 		return
 	}
 	c := auth.FromContext(r.Context())
-	if err := h.repo.UpdateVehicle(r.Context(), c.UserID, body.VehicleType, body.VehiclePlate); err != nil {
+	if err := h.repo.UpdateVehicle(r.Context(), c.UserID, body.VehicleType, body.VehicleModel, body.VehiclePlate); err != nil {
 		httpx.Fail(w, err)
 		return
 	}

@@ -14,10 +14,9 @@ import (
 	"tazu/backend/internal/config"
 	"tazu/backend/internal/modules/auth"
 	"tazu/backend/internal/modules/location"
-	"tazu/backend/internal/modules/matching"
 	"tazu/backend/internal/modules/notifications"
 	"tazu/backend/internal/modules/payments"
-	"tazu/backend/internal/modules/rides"
+	"tazu/backend/internal/modules/trips"
 	"tazu/backend/internal/modules/users"
 	"tazu/backend/internal/platform/httpx"
 	"tazu/backend/internal/platform/realtime"
@@ -26,7 +25,8 @@ import (
 func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	hub := realtime.NewHub()
 
-	// Modules. Dependencies only point "down": rides -> matching -> location, never back.
+	// Modules. Dependencies only point "down": trips -> payments, notifications, users; location gets
+	// the trips module only through a callback.
 	userRepo := users.NewRepository(db)
 	authSvc := auth.NewService(rdb, userRepo, auth.LogSMSSender{}, cfg.JWTSecret, cfg.JWTTTL, cfg.OTPTTL, cfg.DevOTPCode)
 
@@ -36,23 +36,20 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	}
 	notifySvc := notifications.NewService(userRepo, sender)
 
-	locSvc := location.NewService(rdb, hub)
-	matchSvc := matching.NewService(rdb, locSvc, cfg.MatchRadiusKm, cfg.MatchMaxDrivers)
-	paySvc := payments.NewService(db, cfg.Currency)
-	rideSvc := rides.NewService(db, rdb, locSvc, matchSvc, paySvc, notifySvc, hub)
+	paySvc := payments.NewService(db, cfg.Currency, cfg.FarePerKm)
+	tripSvc := trips.NewService(db, userRepo, paySvc, notifySvc, hub, cfg.RouteMaxDetourKm, cfg.AvgSpeedKmh)
 
-	locHandler := location.NewHandler(locSvc, func(ctx context.Context, driverID uint64) (string, error) {
-		p, err := userRepo.DriverProfile(ctx, driverID)
-		if err != nil {
-			return "", err
-		}
-		return p.VehicleType, nil
-	})
+	locSvc := location.NewService(rdb, hub)
+	locSvc.SetAudience(tripSvc.Audience)
+	locHandler := location.NewHandler(locSvc)
 	hub.On("driver.location", locHandler.HandleWS)
 
-	payHandler := payments.NewHandler(paySvc, func(r *http.Request, rideID uint64) error {
+	tripHandler := trips.NewHandler(tripSvc, func(ctx context.Context, driverID uint64) (any, error) {
+		return locSvc.Last(ctx, driverID)
+	})
+	payHandler := payments.NewHandler(paySvc, func(r *http.Request, joinID uint64) error {
 		c := auth.FromContext(r.Context())
-		_, err := rideSvc.Get(r.Context(), c.UserID, c.Role, rideID)
+		_, err := tripSvc.JoinForUser(r.Context(), c.UserID, c.Role, joinID)
 		return err
 	})
 
@@ -83,7 +80,8 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 				r.Use(auth.RequireRole(users.RoleDriver))
 				locHandler.Routes(r)
 			})
-			r.Route("/rides", rides.NewHandler(rideSvc).Routes)
+			r.Route("/trips", tripHandler.TripRoutes)
+			r.Route("/joins", tripHandler.JoinRoutes)
 			r.Route("/payments", payHandler.Routes)
 		})
 	})
