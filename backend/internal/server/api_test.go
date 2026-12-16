@@ -490,6 +490,9 @@ func TestRideToTheEnd(t *testing.T) {
 
 	d.ok("POST", fmt.Sprintf("/joins/%d/pickup", join), nil)
 	d.fails(409, "still on board", "POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
+	if r := d.do("POST", fmt.Sprintf("/trips/%d/complete", trip), nil); r.body["error"] != "A rider is still on board. Drop them off before you finish the trip." {
+		t.Fatalf("on-board message: %v", r.body["error"])
+	}
 	d.fails(409, "", "POST", fmt.Sprintf("/trips/%d/cancel", trip), nil)
 	r.fails(409, "", "POST", fmt.Sprintf("/joins/%d/withdraw", join), nil) // can't withdraw on board
 
@@ -499,6 +502,13 @@ func TestRideToTheEnd(t *testing.T) {
 		t.Fatalf("payment: %v", pay)
 	}
 	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
+	// The past trip says it carried a rider (its seats_taken is back to 0).
+	for _, x := range d.ok("GET", "/trips/mine?past=true", nil)["trips"].([]any) {
+		m := x.(map[string]any)
+		if int(m["id"].(float64)) == trip && m["riders_carried"] != 1.0 {
+			t.Fatalf("finished trip riders_carried = %v", m["riders_carried"])
+		}
+	}
 	if s := r.ok("GET", fmt.Sprintf("/joins/%d", join), nil)["join"].(map[string]any)["status"]; s != "dropped_off" {
 		t.Fatalf("after the trip the ride is %v", s)
 	}

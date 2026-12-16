@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
 import '../widgets/request_card.dart';
+import '../widgets/trip_card.dart';
 
 /// One of the driver's trips: the route, incoming bids to accept or reject, the
 /// riders taken, and the trip controls (start, complete, cancel). While the trip
@@ -69,6 +70,9 @@ class _TripScreenState extends State<TripScreen> {
   void _syncGps() {
     final running = _trip?.status == TripStatus.started;
     if (running && _gps == null) {
+      // Send where we are now, so riders see the driver at once rather than
+      // "location not known yet" until the GPS reports a move.
+      s.location.current().then((p) => s.driver.updateLocation(p)).catchError((Object _) {});
       _gps = s.location.watch().listen((fix) {
         if (s.realtime.isConnected) {
           s.realtime.sendLocation(fix.point, heading: fix.heading);
@@ -203,7 +207,8 @@ class _TripScreenState extends State<TripScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${trip.seatsTaken}/${trip.seatsTotal} seats taken · ${formatDistance(trip.distanceMeters)}'
+                          '${seatsLine(trip, carried: _requests.where((r) => r.status == JoinStatus.droppedOff).length)}'
+                          ' · ${formatDistance(trip.distanceMeters)}'
                           '${trip.roadRoute ? ' by road, about ${formatDuration(trip.durationSeconds)}' : ''}',
                           style: text.bodyMedium,
                         ),

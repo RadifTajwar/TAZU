@@ -176,7 +176,11 @@ class _PostTripScreenState extends State<PostTripScreen> {
     if (date == null || !mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_departure));
     if (time == null) return;
-    setState(() => _departure = DateTime(date.year, date.month, date.day, time.hour, time.minute));
+    final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (picked.isBefore(DateTime.now().subtract(const Duration(minutes: 5)))) {
+      return _toast('${formatWhen(picked)} has already passed. Pick a time from now on.');
+    }
+    setState(() => _departure = picked);
   }
 
   Future<void> _submit() async {
@@ -344,14 +348,27 @@ class _PostTripScreenState extends State<PostTripScreen> {
                   onTap: _pickDeparture,
                 ),
                 if (_isCar)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.event_seat),
-                    title: const Text('Seats for riders'),
-                    trailing: SegmentedButton<int>(
-                      segments: [for (var n = 1; n <= 4; n++) ButtonSegment(value: n, label: Text('$n'))],
-                      selected: {_seats},
-                      onSelectionChanged: (v) => setState(() => _seats = v.first),
+                  // Label above the buttons: side by side, the label wrapped onto 3 lines on phones.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.event_seat),
+                            const SizedBox(width: 16),
+                            Text('Seats for riders', style: text.titleMedium),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<int>(
+                          showSelectedIcon: false,
+                          segments: [for (var n = 1; n <= 4; n++) ButtonSegment(value: n, label: Text('$n'))],
+                          selected: {_seats},
+                          onSelectionChanged: (v) => setState(() => _seats = v.first),
+                        ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: 8),

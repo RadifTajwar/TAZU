@@ -155,27 +155,30 @@ func (s *Service) DriverTrips(ctx context.Context, driverID uint64, past bool) (
 	if err := q.Find(&ts).Error; err != nil {
 		return nil, err
 	}
-	pending := map[uint64]int{}
+	pending, carried := map[uint64]int{}, map[uint64]int{}
 	if len(ts) > 0 {
 		ids := make([]uint64, len(ts))
 		for i := range ts {
 			ids[i] = ts[i].ID
 		}
 		var rows []struct {
-			TripID uint64
-			N      int
+			TripID  uint64
+			Pending int
+			Carried int
 		}
-		if err := s.db.WithContext(ctx).Model(&JoinRequest{}).Select("trip_id, COUNT(*) AS n").
-			Where("trip_id IN ? AND status = ?", ids, JoinPending).Group("trip_id").Scan(&rows).Error; err != nil {
+		if err := s.db.WithContext(ctx).Model(&JoinRequest{}).
+			Select("trip_id, SUM(status = ?) AS pending, SUM(status = ?) AS carried", JoinPending, JoinDroppedOff).
+			Where("trip_id IN ?", ids).Group("trip_id").Scan(&rows).Error; err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			pending[r.TripID] = r.N
+			pending[r.TripID] = r.Pending
+			carried[r.TripID] = r.Carried
 		}
 	}
 	out := make([]*TripView, len(ts))
 	for i := range ts {
-		out[i] = &TripView{Trip: &ts[i], PendingCount: pending[ts[i].ID]}
+		out[i] = &TripView{Trip: &ts[i], PendingCount: pending[ts[i].ID], RidersCarried: carried[ts[i].ID]}
 	}
 	return out, nil
 }
@@ -244,8 +247,7 @@ func (s *Service) tripTransition(ctx context.Context, driverID, tripID uint64, f
 				return err
 			}
 			if onBoard > 0 {
-				return httpx.NewError(http.StatusConflict,
-					fmt.Sprintf("drop off the %d rider(s) still on board first", onBoard))
+				return httpx.NewError(http.StatusConflict, onBoardMessage(onBoard))
 			}
 		}
 		res := tx.Model(&Trip{}).Where("id = ? AND driver_id = ? AND status IN ?", tripID, driverID, from).
@@ -930,4 +932,12 @@ func money(minor int64, currency string) string {
 func lockUser(tx *gorm.DB, userID uint64) error {
 	var id uint64
 	return tx.Raw("SELECT id FROM users WHERE id = ? FOR UPDATE", userID).Scan(&id).Error
+}
+
+// onBoardMessage is shown to a driver who tries to end a trip with riders still in it.
+func onBoardMessage(n int64) string {
+	if n == 1 {
+		return "A rider is still on board. Drop them off before you finish the trip."
+	}
+	return fmt.Sprintf("%d riders are still on board. Drop them off before you finish the trip.", n)
 }

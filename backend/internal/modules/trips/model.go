@@ -167,6 +167,9 @@ type TripView struct {
 	Driver       *users.Person `json:"driver,omitempty"`
 	Match        *Match        `json:"match,omitempty"`
 	PendingCount int           `json:"pending_count,omitempty"` // driver's own trips only
+	// Riders dropped off on this trip (driver's own trips only). Seats free up at
+	// drop-off, so seats_taken alone reads 0 on a finished trip.
+	RidersCarried int `json:"riders_carried,omitempty"`
 	// CorridorMeters is how far from the route riders may put their pickup and
 	// dropoff (each side), so the app can draw the corridor and refuse taps outside it.
 	CorridorMeters int `json:"corridor_meters,omitempty"`

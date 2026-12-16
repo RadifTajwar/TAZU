@@ -237,12 +237,14 @@ class _FindScreenState extends State<FindScreen> {
                 if (trips.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _tripsMatched
-                          ? 'No driver is going that way yet. Try another time, or move your points closer to a main road.'
-                          : 'No trips posted yet.',
-                      textAlign: TextAlign.center,
-                    ),
+                    child: Text(switch ((_tripsMatched, _at != null)) {
+                      (true, true) =>
+                        'No driver passes your points around ${formatWhen(_at!)}. Try another time, or "Any time".',
+                      (true, false) =>
+                        'No driver is going that way yet. Try another time, or move your points closer to a main road.',
+                      (false, true) => 'No trips around ${formatWhen(_at!)}. Try another time, or "Any time".',
+                      (false, false) => 'No trips posted yet.',
+                    }, textAlign: TextAlign.center),
                   ),
                 for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
               ],

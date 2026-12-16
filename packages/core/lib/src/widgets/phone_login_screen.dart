@@ -23,6 +23,15 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   String? _error;
 
   Future<void> _submit() async {
+    final phone = _phone.text.trim();
+    final code = _code.text.trim();
+    // Checked here, so people see a plain sentence instead of the server's wording.
+    final problem = phone.replaceAll(RegExp(r'[^0-9]'), '').length < 10
+        ? 'Enter your phone number, like 01712345678.'
+        : _codeSent && !RegExp(r'^\d{6}$').hasMatch(code)
+        ? 'Enter the 6-digit code we sent to $phone.'
+        : null;
+    if (problem != null) return setState(() => _error = problem);
     setState(() {
       _busy = true;
       _error = null;
@@ -73,6 +82,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: _code,
+                  autofocus: true, // ready to type as soon as the code is sent
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   decoration: const InputDecoration(labelText: 'Code', prefixIcon: Icon(Icons.lock)),

@@ -38,15 +38,21 @@ class TripCard extends StatelessWidget {
               const SizedBox(height: 8),
               RouteSummary(stops: trip.stops, dense: true),
               const SizedBox(height: 8),
-              Text(
-                '${formatDistance(trip.distanceMeters)} · '
-                '${trip.seatsTaken}/${trip.seatsTotal} seat${trip.seatsTotal == 1 ? '' : 's'} taken',
-                style: text.bodySmall,
-              ),
+              Text('${formatDistance(trip.distanceMeters)} · ${seatsLine(trip)}', style: text.bodySmall),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// "1/2 seats taken" while a trip is open; "Carried 2 riders" once it's over
+/// (seats free up at each drop-off, so the seat count would read 0).
+String seatsLine(Trip trip, {int? carried}) {
+  if (!trip.status.isOpen) {
+    final n = carried ?? trip.ridersCarried;
+    return n == 0 ? 'No riders' : 'Carried $n rider${n == 1 ? '' : 's'}';
+  }
+  return '${trip.seatsTaken}/${trip.seatsTotal} seat${trip.seatsTotal == 1 ? '' : 's'} taken';
 }

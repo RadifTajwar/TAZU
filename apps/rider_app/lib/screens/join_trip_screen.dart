@@ -283,7 +283,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
                 const SizedBox(height: 4),
                 Text(
                   'Tap the map inside the shaded band (${trip.corridorMeters} m either side of the driver\'s road) '
-                  'to place your pickup, then your dropoff further along the way. Tap again near a pin to move it.',
+                  'to place your pickup, then your dropoff further along the way. To move one, press its button below, then tap.',
                   style: text.bodySmall,
                 ),
                 const SizedBox(height: 12),
