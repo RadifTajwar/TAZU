@@ -33,6 +33,12 @@ class _PostTripScreenState extends State<PostTripScreen> {
   final _note = TextEditingController();
   bool _busy = false;
 
+  /// The stop the next map tap moves, if the driver chose one; otherwise a tap adds a stop.
+  int? _moving;
+
+  /// Earlier versions of the stops, for undo.
+  final _history = <List<(GeoPoint, String)>>[];
+
   /// The road route through the stops, refreshed whenever they change.
   RoutePreview? _preview;
   bool _previewing = false;
@@ -86,26 +92,66 @@ class _PostTripScreenState extends State<PostTripScreen> {
     }
   }
 
-  /// Taps add the start, then the end, then via stops between them (in the order you pass them).
-  void _onMapTap(GeoPoint p) {
+  /// Remembers the stops as they are now, so the next change can be undone.
+  void _save() {
+    _history.add([for (final d in _stops) (d.point, d.address.text)]);
+    if (_history.length > 50) _history.removeAt(0);
+  }
+
+  void _undo() {
+    if (_history.isEmpty) return;
+    final previous = _history.removeLast();
     setState(() {
-      if (_stops.length < 2) {
+      for (final d in _stops) {
+        d.address.dispose();
+      }
+      _stops
+        ..clear()
+        ..addAll([for (final (point, name) in previous) _StopDraft(point)..address.text = name]);
+      _moving = null;
+    });
+    _stopsChanged();
+  }
+
+  /// Taps add the start, then the end, then via stops between them (in the order
+  /// you pass them). After choosing a stop's move button, the next tap moves it.
+  void _onMapTap(GeoPoint p) {
+    final moving = _moving;
+    if (moving == null && _stops.length >= 10) {
+      return _toast('A trip can have at most 10 stops. Remove one, or use its move button to change it.');
+    }
+    _save();
+    setState(() {
+      if (moving != null && moving < _stops.length) {
+        _stops[moving].point = p;
+        _moving = null;
+      } else if (_stops.length < 2) {
         _stops.add(_StopDraft(p));
-      } else if (_stops.length < 10) {
+      } else {
         _stops.insert(_stops.length - 1, _StopDraft(p));
       }
     });
     _stopsChanged();
   }
 
+  void _toggleMove(int i) => setState(() => _moving = _moving == i ? null : i);
+
   void _remove(int i) {
-    setState(() => _stops.removeAt(i).address.dispose());
+    _save();
+    setState(() {
+      _stops.removeAt(i).address.dispose();
+      _moving = null;
+    });
     _stopsChanged();
   }
 
   void _moveUp(int i) {
     if (i <= 0) return;
-    setState(() => _stops.insert(i - 1, _stops.removeAt(i)));
+    _save();
+    setState(() {
+      _stops.insert(i - 1, _stops.removeAt(i));
+      _moving = null;
+    });
     _stopsChanged();
   }
 
@@ -198,11 +244,25 @@ class _PostTripScreenState extends State<PostTripScreen> {
                   child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(12),
-                      child: Text(switch (_stops.length) {
-                        0 => 'Tap the map where you start.',
-                        1 => 'Now tap where you are going.',
-                        _ => 'Tap to add places you pass through (like Chankharpul), so riders there can find you.',
-                      }),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(switch (_stops.length) {
+                              _ when _moving != null && _moving! < _stops.length =>
+                                'Tap the map where "${_labelFor(_moving!)}" should be.',
+                              0 => 'Tap the map where you start.',
+                              1 => 'Now tap where you are going.',
+                              _ =>
+                                'Tap to add places you pass through (like Chankharpul), so riders there can find you.',
+                            }),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.undo),
+                            tooltip: 'Undo',
+                            onPressed: _history.isEmpty ? null : _undo,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -233,13 +293,26 @@ class _PostTripScreenState extends State<PostTripScreen> {
                             ),
                           ),
                         ),
+                        IconButton(
+                          key: ValueKey('move-stop-$i'),
+                          isSelected: _moving == i,
+                          icon: const Icon(Icons.edit_location_alt_outlined),
+                          selectedIcon: const Icon(Icons.edit_location_alt),
+                          tooltip: 'Move on the map',
+                          onPressed: () => _toggleMove(i),
+                        ),
                         if (i > 0 && i < _stops.length - 1)
                           IconButton(
                             icon: const Icon(Icons.arrow_upward),
                             tooltip: 'Earlier in the route',
                             onPressed: i > 1 ? () => _moveUp(i) : null,
                           ),
-                        IconButton(icon: const Icon(Icons.close), tooltip: 'Remove', onPressed: () => _remove(i)),
+                        IconButton(
+                          key: ValueKey('remove-stop-$i'),
+                          icon: const Icon(Icons.close),
+                          tooltip: 'Remove',
+                          onPressed: () => _remove(i),
+                        ),
                       ],
                     ),
                   ),

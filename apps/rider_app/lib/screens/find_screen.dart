@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
-import '../widgets/point_fields.dart';
+import '../widgets/point_picker.dart';
 import '../widgets/trip_tile.dart';
 import 'join_trip_screen.dart';
 
@@ -24,15 +24,22 @@ class _FindScreenState extends State<FindScreen> {
   TazuServices get s => widget.services;
 
   GeoPoint _center = kDefaultMapCenter;
-  GeoPoint? _pickup;
-  GeoPoint? _dropoff;
+  final _points = PointPicker();
+  bool _wasComplete = false;
   final _pickupName = TextEditingController();
   final _dropoffName = TextEditingController();
-  PointTarget _target = PointTarget.pickup;
   DateTime? _at;
   List<Trip>? _trips;
+
+  /// Whether [_trips] answer a pickup and dropoff (not just "all upcoming trips").
+  bool _tripsMatched = false;
   bool _loading = false;
   String? _error;
+  int _searchSeq = 0;
+  final _list = ScrollController();
+
+  GeoPoint? get _pickup => _points.pickup;
+  GeoPoint? get _dropoff => _points.dropoff;
 
   @override
   void initState() {
@@ -43,26 +50,26 @@ class _FindScreenState extends State<FindScreen> {
           if (mounted) setState(() => _center = p);
         })
         .catchError((Object _) {});
+    _points.addListener(_pointsChanged);
     _search();
   }
 
   @override
   void dispose() {
+    _points.dispose();
+    _list.dispose();
     _pickupName.dispose();
     _dropoffName.dispose();
     super.dispose();
   }
 
-  void _onMapTap(GeoPoint p) {
-    setState(() {
-      if (_target == PointTarget.pickup) {
-        _pickup = p;
-        if (_dropoff == null) _target = PointTarget.dropoff;
-      } else {
-        _dropoff = p;
-      }
-    });
-    if (_pickup != null && _dropoff != null) _search();
+  /// Searches again when both points are set (drivers passing them), and when
+  /// they stop being both set (all upcoming trips again).
+  void _pointsChanged() {
+    setState(() {});
+    final complete = _points.complete;
+    if (complete || _wasComplete) _search();
+    _wasComplete = complete;
   }
 
   Future<void> _pickTime() async {
@@ -82,29 +89,41 @@ class _FindScreenState extends State<FindScreen> {
   }
 
   void _clear() {
-    setState(() {
-      _pickup = null;
-      _dropoff = null;
-      _pickupName.clear();
-      _dropoffName.clear();
-      _target = PointTarget.pickup;
-      _at = null;
-    });
-    _search();
+    _pickupName.clear();
+    _dropoffName.clear();
+    _at = null;
+    if (_points.isEmpty) {
+      setState(() {});
+      _search();
+    } else {
+      _points.clearAll(); // searches again through the listener
+    }
   }
 
   Future<void> _search() async {
+    // Only the latest search may show its answer: an older, slower one must not
+    // overwrite the results for points the rider has since moved.
+    final seq = ++_searchSeq;
+    final pickup = _points.complete ? _pickup : null;
+    final dropoff = _points.complete ? _dropoff : null;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final trips = await s.trips.search(pickup: _pickup, dropoff: _dropoff, at: _at);
-      if (mounted) setState(() => _trips = trips);
+      final trips = await s.trips.search(pickup: pickup, dropoff: dropoff, at: _at);
+      if (mounted && seq == _searchSeq) {
+        setState(() {
+          _trips = trips;
+          _tripsMatched = pickup != null;
+        });
+        // New results start at the top, with the line saying what they are.
+        if (_list.hasClients) _list.jumpTo(0);
+      }
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _searchSeq) setState(() => _error = e.message);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _searchSeq) setState(() => _loading = false);
     }
   }
 
@@ -129,7 +148,7 @@ class _FindScreenState extends State<FindScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final matched = _pickup != null && _dropoff != null;
+    final matched = _points.complete;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Where are you going?'),
@@ -141,7 +160,8 @@ class _FindScreenState extends State<FindScreen> {
             height: MediaQuery.sizeOf(context).height * 0.3,
             child: TazuMap(
               center: _center,
-              onTap: _onMapTap,
+              zoom: 12, // most of the city, so riders see which way the drivers go
+              onTap: _points.tap,
               pins: [
                 if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Pickup'),
                 if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Dropoff'),
@@ -155,14 +175,7 @@ class _FindScreenState extends State<FindScreen> {
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
             child: Column(
               children: [
-                PointFields(
-                  target: _target,
-                  onTarget: (t) => setState(() => _target = t),
-                  pickup: _pickup,
-                  dropoff: _dropoff,
-                  pickupName: _pickupName,
-                  dropoffName: _dropoffName,
-                ),
+                PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
                 Row(
                   children: [
                     ActionChip(
@@ -179,13 +192,13 @@ class _FindScreenState extends State<FindScreen> {
             ),
           ),
           const Divider(height: 1),
-          Expanded(child: _results(text, matched)),
+          Expanded(child: _results(text)),
         ],
       ),
     );
   }
 
-  Widget _results(TextTheme text, bool matched) {
+  Widget _results(TextTheme text) {
     final trips = _trips;
     if (_error != null) {
       return Center(
@@ -198,34 +211,42 @@ class _FindScreenState extends State<FindScreen> {
         ),
       );
     }
-    if (trips == null || (_loading && trips.isEmpty)) return const Center(child: CircularProgressIndicator());
-    return RefreshIndicator(
-      onRefresh: _search,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8, left: 4),
-            child: Text(
-              matched
-                  ? '${trips.length} driver${trips.length == 1 ? '' : 's'} pass your pickup and dropoff'
-                  : 'Upcoming trips. Tap where you are going from and to, to see the drivers going your way.',
-              style: text.bodyMedium,
+    if (trips == null) return const Center(child: CircularProgressIndicator());
+    // The summary says what the list shows, which can lag the points while a new search runs.
+    final summary = _tripsMatched
+        ? '${trips.length} driver${trips.length == 1 ? '' : 's'} pass your pickup and dropoff'
+        : 'Upcoming trips. Tap where you are going from and to, to see the drivers going your way.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Text(summary, style: text.bodyMedium),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _search,
+            child: ListView(
+              controller: _list,
+              padding: const EdgeInsets.all(12),
+              children: [
+                if (trips.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _tripsMatched
+                          ? 'No driver is going that way yet. Try another time, or move your points closer to a main road.'
+                          : 'No trips posted yet.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
+              ],
             ),
           ),
-          if (trips.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                matched
-                    ? 'No driver is going that way yet. Try another time, or move your points closer to a main road.'
-                    : 'No trips posted yet.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

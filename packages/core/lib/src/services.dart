@@ -3,6 +3,7 @@ import 'api/driver_api.dart';
 import 'api/trips_api.dart';
 import 'auth/auth_controller.dart';
 import 'auth/token_storage.dart';
+import 'config/env.dart';
 import 'location/location_service.dart';
 import 'models/user.dart';
 import 'push/push_service.dart';
@@ -13,15 +14,16 @@ import 'realtime/realtime_client.dart';
 class TazuServices {
   TazuServices._(this.api, this.auth, this.trips, this.driver, this.realtime, this.push, this.location);
 
-  factory TazuServices.create(UserRole role) {
-    final tokens = TokenStorage(key: 'tazu.${role.name}.jwt');
-    final api = ApiClient(tokens: tokens);
+  /// [baseUrl] and [tokens] are for tests: another API server, and a token store in memory.
+  factory TazuServices.create(UserRole role, {String? baseUrl, TokenStorage? tokens}) {
+    tokens ??= TokenStorage(key: 'tazu.${role.name}.jwt');
+    final api = ApiClient(tokens: tokens, baseUrl: baseUrl);
     return TazuServices._(
       api,
       AuthController(role: role, tokens: tokens, api: api),
       TripsApi(api),
       DriverApi(api),
-      RealtimeClient(),
+      RealtimeClient(url: baseUrl == null ? null : Env.wsUrlFor(baseUrl)),
       PushService(),
       LocationService(),
     );

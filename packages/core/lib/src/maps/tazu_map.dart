@@ -65,6 +65,9 @@ class TazuMap extends StatefulWidget {
   /// Sent in the User-Agent of tile requests, as the OSM tile policy asks.
   static String userAgentPackageName = 'app.tazu';
 
+  /// Keep downloaded tiles on disk (flutter_map's built-in cache). Tests turn it off.
+  static bool cacheTiles = true;
+
   final GeoPoint center;
   final List<MapPin> pins;
   final List<MapLine> lines;
@@ -96,6 +99,7 @@ class _TazuMapState extends State<TazuMap> {
   late final TileLayer _tiles = TileLayer(
     urlTemplate: TazuMap.tileUrl,
     userAgentPackageName: TazuMap.userAgentPackageName,
+    tileProvider: NetworkTileProvider(cachingProvider: TazuMap.cacheTiles ? null : const DisabledMapCachingProvider()),
     // Retry tiles that failed (e.g. a network blip) once they scroll back into view.
     evictErrorTileStrategy: EvictErrorTileStrategy.notVisibleRespectMargin,
     errorTileCallback: (tile, error, _) => debugPrint('TazuMap: tile ${tile.coordinates} failed: $error'),
@@ -276,6 +280,8 @@ class _Pin extends StatelessWidget {
   Widget build(BuildContext context) {
     final icon = Icon(driver ? Icons.navigation : Icons.location_on, color: color, size: 40);
     final t = title;
-    return t == null || t.isEmpty ? icon : Tooltip(message: t, triggerMode: TooltipTriggerMode.tap, child: icon);
+    // A plain label, not a tooltip: a pin must not catch taps and drags meant for the map
+    // (tapping near a pin is how riders move it).
+    return t == null || t.isEmpty ? icon : Semantics(label: t, child: icon);
   }
 }

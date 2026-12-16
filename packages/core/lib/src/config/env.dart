@@ -11,7 +11,9 @@ class Env {
   static const apiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://10.0.2.2:8080');
 
   /// WebSocket URL derived from [apiBaseUrl] (http -> ws, https -> wss).
-  static Uri get wsUrl {
+  static Uri get wsUrl => wsUrlFor(apiBaseUrl);
+
+  static Uri wsUrlFor(String apiBaseUrl) {
     final base = Uri.parse(apiBaseUrl);
     return base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '/ws');
   }

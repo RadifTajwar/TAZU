@@ -53,6 +53,11 @@ class RealtimeClient {
       _scheduleReconnect();
       return;
     }
+    if (_token != token || _channel != null) {
+      // Signed out (or connected again) while this connection was opening.
+      await channel.sink.close();
+      return;
+    }
     _attempt = 0;
     _channel = channel;
     _sub = channel.stream.listen(
@@ -86,9 +91,12 @@ class RealtimeClient {
   Future<void> disconnect() async {
     _token = null;
     _retry?.cancel();
-    await _sub?.cancel();
-    await _channel?.sink.close();
+    final sub = _sub, channel = _channel;
+    _sub = null;
     _channel = null;
+    await sub?.cancel();
+    // Don't wait forever for the server's close handshake (sign-out must not hang on a dead network).
+    await channel?.sink.close().timeout(const Duration(seconds: 2), onTimeout: () {});
   }
 
   Future<void> dispose() async {

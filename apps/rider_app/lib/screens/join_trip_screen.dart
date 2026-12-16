@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
-import '../widgets/point_fields.dart';
+import '../widgets/point_picker.dart';
 
 /// A driver's trip: choose the part you want to ride, see the estimate
 /// (22 BDT per km), and send the driver your bid.
@@ -32,15 +32,16 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
   TazuServices get s => widget.services;
   Trip get trip => widget.trip;
 
-  GeoPoint? _pickup;
-  GeoPoint? _dropoff;
+  late final PointPicker _points;
   late final TextEditingController _pickupName;
   late final TextEditingController _dropoffName;
-  PointTarget _target = PointTarget.pickup;
+  GeoPoint? get _pickup => _points.pickup;
+  GeoPoint? get _dropoff => _points.dropoff;
 
   TripMatch? _quote;
   String? _quoteError;
   bool _quoting = false;
+  int _quoteSeq = 0;
 
   /// Whole taka.
   final _bid = TextEditingController();
@@ -52,14 +53,16 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
   void initState() {
     super.initState();
     // Points from the search are kept only if they fall inside this trip's corridor.
-    _pickup = widget.pickup != null && trip.inCorridor(widget.pickup!.point) ? widget.pickup!.point : null;
-    _dropoff = widget.dropoff != null && trip.inCorridor(widget.dropoff!.point) ? widget.dropoff!.point : null;
+    _points = PointPicker(
+      pickup: widget.pickup != null && trip.inCorridor(widget.pickup!.point) ? widget.pickup!.point : null,
+      dropoff: widget.dropoff != null && trip.inCorridor(widget.dropoff!.point) ? widget.dropoff!.point : null,
+    )..addListener(_requote);
     _pickupName = TextEditingController(text: widget.pickup?.address ?? '');
     _dropoffName = TextEditingController(text: widget.dropoff?.address ?? '');
     _pickupAt = widget.pickupAt;
     _bid.addListener(() => setState(() {}));
-    if (_pickup != null) _target = PointTarget.dropoff;
-    if (trip.match != null) {
+    // The search's estimate only holds if both searched points were kept.
+    if (trip.match != null && _points.complete) {
       _setQuote(trip.match!);
     } else {
       _requote();
@@ -68,6 +71,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
 
   @override
   void dispose() {
+    _points.dispose();
     _pickupName.dispose();
     _dropoffName.dispose();
     _bid.dispose();
@@ -96,32 +100,26 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
         );
       return;
     }
-    setState(() {
-      if (_target == PointTarget.pickup) {
-        _pickup = p;
-        _target = PointTarget.dropoff;
-      } else {
-        _dropoff = p;
-      }
-    });
-    _requote();
+    _points.tap(p); // quotes again through the listener
   }
 
+  /// Quotes the current points. The old quote is dropped at once, so a bid is
+  /// never sent against a price for points the rider has moved.
   Future<void> _requote() async {
-    if (_pickup == null || _dropoff == null) return;
-    setState(() => _quoting = true);
+    final seq = ++_quoteSeq;
+    setState(() {
+      _quote = null;
+      _quoteError = null;
+      _quoting = _points.complete;
+    });
+    if (!_points.complete) return;
     try {
       final m = await s.trips.quote(trip.id, _pickup!, _dropoff!);
-      if (mounted) setState(() => _setQuote(m));
+      if (mounted && seq == _quoteSeq) setState(() => _setQuote(m));
     } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _quote = null;
-          _quoteError = e.message;
-        });
-      }
+      if (mounted && seq == _quoteSeq) setState(() => _quoteError = e.message);
     } finally {
-      if (mounted) setState(() => _quoting = false);
+      if (mounted && seq == _quoteSeq) setState(() => _quoting = false);
     }
   }
 
@@ -240,18 +238,11 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
                 const SizedBox(height: 4),
                 Text(
                   'Tap the map inside the shaded band (${trip.corridorMeters} m either side of the driver\'s road) '
-                  'to place your pickup, then your dropoff further along the way.',
+                  'to place your pickup, then your dropoff further along the way. Tap again near a pin to move it.',
                   style: text.bodySmall,
                 ),
                 const SizedBox(height: 12),
-                PointFields(
-                  target: _target,
-                  onTarget: (t) => setState(() => _target = t),
-                  pickup: _pickup,
-                  dropoff: _dropoff,
-                  pickupName: _pickupName,
-                  dropoffName: _dropoffName,
-                ),
+                PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
                 const SizedBox(height: 16),
                 if (_quoting) const LinearProgressIndicator(),
                 if (_quoteError != null)
