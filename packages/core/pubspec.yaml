@@ -1,0 +1,26 @@
+name: tazu_core
+description: Shared models, API client, auth, realtime, maps and theme for the TAZU apps.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  dio: ^5.11.1
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  geolocator: ^14.2.0
+  google_maps_flutter: ^2.20.1
+  material_ui: ^1.13.0
+  web_socket_channel: ^3.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

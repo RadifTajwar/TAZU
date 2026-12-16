@@ -1,0 +1,25 @@
+# Env files
+.env
+*.env
+!.env.example
+
+# Go
+backend/bin/
+
+# Dart / Flutter
+.dart_tool/
+build/
+pubspec_overrides.yaml
+*.iml
+.idea/
+.vscode/
+**/android/local.properties
+**/android/app/google-services.json
+**/ios/Runner/GoogleService-Info.plist
+**/ios/Flutter/Generated.xcconfig
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# OS
+.DS_Store
+**/ios/Flutter/Secrets.xcconfig

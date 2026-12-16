@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS payments;
+DROP TABLE IF EXISTS rides;
+DROP TABLE IF EXISTS driver_profiles;
+DROP TABLE IF EXISTS users;

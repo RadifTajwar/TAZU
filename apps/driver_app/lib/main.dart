@@ -1,0 +1,31 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:tazu_core/tazu_core.dart';
+
+import 'screens/home_screen.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  final services = TazuServices.create(UserRole.driver);
+  runApp(DriverApp(services: services));
+}
+
+class DriverApp extends StatelessWidget {
+  const DriverApp({super.key, required this.services});
+
+  final TazuServices services;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'TAZU Driver',
+      debugShowCheckedModeBanner: false,
+      theme: TazuTheme.light(),
+      darkTheme: TazuTheme.dark(),
+      home: SessionGate(
+        services: services,
+        title: 'TAZU Driver',
+        home: (_) => HomeScreen(services: services),
+      ),
+    );
+  }
+}

@@ -1,0 +1,55 @@
+# Local development dependencies. Start with: docker compose up -d
+# Add `--profile backend` to also run the Go API in a container.
+name: tazu
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-tazu}
+      MYSQL_USER: ${MYSQL_USER:-tazu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-tazu}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: ["backend"]
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      MYSQL_DSN: ${MYSQL_USER:-tazu}:${MYSQL_PASSWORD:-tazu}@tcp(mysql:3306)/${MYSQL_DATABASE:-tazu}?parseTime=true&multiStatements=true
+      REDIS_ADDR: redis:6379
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  mysql-data:
+  redis-data:

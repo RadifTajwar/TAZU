@@ -1,0 +1,3 @@
+#include "Generated.xcconfig"
+// MAPS_API_KEY=... goes in Secrets.xcconfig (git-ignored). See the root README.
+#include? "Secrets.xcconfig"
