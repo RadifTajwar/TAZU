@@ -58,7 +58,7 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	})
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, middleware.Logger, middleware.Recoverer)
+	r.Use(middleware.RequestID, middleware.RealIP, logRequests, middleware.Recoverer)
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -97,4 +97,30 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	})
 
 	return r
+}
+
+// logRequests is chi's request logger, except that the WebSocket's ?token= (a
+// sign-in token) is logged as REDACTED. Handlers still get the real request.
+func logRequests(next http.Handler) http.Handler {
+	type originalKey struct{}
+	logged := middleware.Logger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if orig, ok := r.Context().Value(originalKey{}).(*http.Request); ok {
+			r = orig.WithContext(r.Context())
+		}
+		next.ServeHTTP(w, r)
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if !q.Has("token") {
+			logged.ServeHTTP(w, r)
+			return
+		}
+		q.Set("token", "REDACTED")
+		u := *r.URL
+		u.RawQuery = q.Encode()
+		shown := r.WithContext(context.WithValue(r.Context(), originalKey{}, r))
+		shown.URL = &u
+		shown.RequestURI = u.RequestURI()
+		logged.ServeHTTP(w, shown)
+	})
 }

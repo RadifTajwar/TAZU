@@ -114,6 +114,10 @@ go run ./cmd/simdriver -accept -drive
 
 It registers (first run) and signs in as a bike driver, posts **Jatrabari → Chankharpul → Gulshan 1** leaving in 30 minutes (`-depart 2h` to change), and prints every event. In the rider app set pickup at Chankharpul and dropoff near Moghbazar (inside the corridor), open the trip and send a bid. With `-accept` it accepts every bid; with `-drive` it then starts the trip, picks you up and drops you off.
 
+### Tests
+
+Unit tests run with `melos run test` and `cd backend && go test ./...`. The backend API tests and the apps' end-to-end tests need MySQL, Redis and a running API: see [TESTING.md](TESTING.md), which also has the full test plan.
+
 ### Workspace scripts
 
 ```bash

@@ -13,7 +13,7 @@ void main() {
 
     final driverName = 'Karim ${newPhone().substring(7)}'; // unique, as earlier runs leave trips behind
     final driver = await tester.runAsync(() => ApiUser.register(role: 'driver', name: driverName));
-    final tripId = (await tester.runAsync(() => driver!.postBriefTrip()))!;
+    final tripId = (await tester.runAsync(() => driver!.postBriefTrip(departIn: const Duration(minutes: 5))))!;
 
     final services = TazuServices.create(
       UserRole.rider,

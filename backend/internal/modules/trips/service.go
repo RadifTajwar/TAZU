@@ -335,10 +335,20 @@ func (s *Service) AcceptJoin(ctx context.Context, driverID, joinID uint64) (*Joi
 		if t.SeatsLeft() <= 0 {
 			return httpx.NewError(http.StatusConflict, "no seats left on this trip")
 		}
-		lastSeat := t.SeatsLeft() == 1
-		if err := tx.Model(&JoinRequest{}).Where("id = ?", j.ID).
-			Updates(map[string]any{"status": JoinAccepted, "decided_at": s.now()}).Error; err != nil {
+		// Serialize with this rider's own actions (a new bid, another driver accepting them).
+		if err := lockUser(tx, j.RiderID); err != nil {
 			return err
+		}
+		lastSeat := t.SeatsLeft() == 1
+		// Only a request that is still pending: the rider may have withdrawn it, or another
+		// driver's accept may have withdrawn it, since it was read above.
+		res := tx.Model(&JoinRequest{}).Where("id = ? AND status = ?", j.ID, JoinPending).
+			Updates(map[string]any{"status": JoinAccepted, "decided_at": s.now()})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return httpx.NewError(http.StatusConflict, "this request is no longer pending")
 		}
 		if err := tx.Model(&Trip{}).Where("id = ?", t.ID).Update("seats_taken", gorm.Expr("seats_taken + 1")).Error; err != nil {
 			return err
@@ -613,17 +623,6 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 		return nil, httpx.NewError(http.StatusBadRequest, "addresses and message are limited to 255 characters")
 	}
 
-	var riding int64
-	s.db.WithContext(ctx).Model(&JoinRequest{}).Where("rider_id = ? AND status IN ?", riderID, RidingJoinStatuses).Count(&riding)
-	if riding > 0 {
-		return nil, httpx.NewError(http.StatusConflict, "you already have a ride booked; finish or cancel it first")
-	}
-	var open int64
-	s.db.WithContext(ctx).Model(&JoinRequest{}).Where("rider_id = ? AND trip_id = ? AND status = ?", riderID, tripID, JoinPending).Count(&open)
-	if open > 0 {
-		return nil, httpx.NewError(http.StatusConflict, "you already have a bid on this trip; withdraw it to bid again")
-	}
-
 	j := &JoinRequest{
 		TripID: tripID, RiderID: riderID, Status: JoinPending,
 		PickupLat: in.Pickup.Lat, PickupLng: in.Pickup.Lng, PickupAddress: strings.TrimSpace(in.PickupAddress),
@@ -631,7 +630,31 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 		PickupAt: pickupAt.UTC(), DistanceMeters: m.DistanceMeters, RoadDistance: m.RoadDistance, EstimatedFare: m.EstimatedFare,
 		BidAmount: bid, Currency: m.Currency, Message: strings.TrimSpace(in.Message),
 	}
-	if err := s.db.WithContext(ctx).Create(j).Error; err != nil {
+	// Checks and insert in one transaction, with the rider's row locked: a double tap,
+	// or two phones at once, must not create two bids.
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockUser(tx, riderID); err != nil {
+			return err
+		}
+		var riding int64
+		if err := tx.Model(&JoinRequest{}).Where("rider_id = ? AND status IN ?", riderID, RidingJoinStatuses).
+			Count(&riding).Error; err != nil {
+			return err
+		}
+		if riding > 0 {
+			return httpx.NewError(http.StatusConflict, "you already have a ride booked; finish or cancel it first")
+		}
+		var open int64
+		if err := tx.Model(&JoinRequest{}).Where("rider_id = ? AND trip_id = ? AND status = ?", riderID, tripID, JoinPending).
+			Count(&open).Error; err != nil {
+			return err
+		}
+		if open > 0 {
+			return httpx.NewError(http.StatusConflict, "you already have a bid on this trip; withdraw it to bid again")
+		}
+		return tx.Create(j).Error
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -891,4 +914,11 @@ func orHere(addr string) string {
 
 func money(minor int64, currency string) string {
 	return fmt.Sprintf("%d %s", minor/100, currency)
+}
+
+// lockUser takes a row lock on a user for the rest of the transaction, so that
+// actions on the same rider (bidding, being accepted) happen one at a time.
+func lockUser(tx *gorm.DB, userID uint64) error {
+	var id uint64
+	return tx.Raw("SELECT id FROM users WHERE id = ? FOR UPDATE", userID).Scan(&id).Error
 }
