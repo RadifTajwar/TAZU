@@ -146,9 +146,9 @@ class _FindScreenState extends State<FindScreen> {
                 if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Pickup'),
                 if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Dropoff'),
               ],
-              lines: [
-                if (matched) MapLine('mine', [_pickup!, _dropoff!], highlight: true),
-              ],
+              // The routes of the drivers found, so you can see which way each one goes.
+              lines: [for (final t in (_trips ?? const <Trip>[]).take(10)) MapLine('trip${t.id}', t.path)],
+              fit: matched ? [_pickup!, _dropoff!] : const [],
             ),
           ),
           Padding(
@@ -209,7 +209,7 @@ class _FindScreenState extends State<FindScreen> {
             child: Text(
               matched
                   ? '${trips.length} driver${trips.length == 1 ? '' : 's'} pass your pickup and dropoff'
-                  : 'Upcoming trips. Set your pickup and dropoff to see the ones going your way and your fare.',
+                  : 'Upcoming trips. Tap where you are going from and to, to see the drivers going your way.',
               style: text.bodyMedium,
             ),
           ),

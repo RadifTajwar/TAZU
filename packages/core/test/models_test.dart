@@ -123,6 +123,26 @@ void main() {
     expect(formatWhen(DateTime(2026, 12, 19, 9, 30), now: now), 'Sat 19 Dec, 9:30 AM');
   });
 
+  test('the corridor is 500 m each side of the route', () {
+    final trip = Trip.fromJson({...tripJson(), 'route_polyline': '', 'corridor_meters': 500});
+    const chankharpul = GeoPoint(23.7236, 90.3985);
+    const moghbazar = GeoPoint(23.7521, 90.4054); // ~200 m off the Chankharpul–Gulshan leg
+    const tejgaon = GeoPoint(23.7639, 90.3995); // ~1.1 km off
+    expect(trip.inCorridor(chankharpul), isTrue);
+    expect(trip.inCorridor(moghbazar), isTrue);
+    expect(trip.inCorridor(tejgaon), isFalse);
+    expect(distanceToPathMeters(tejgaon, trip.path), closeTo(1134, 30));
+  });
+
+  test('samplePath spaces points evenly and keeps the ends', () {
+    const a = GeoPoint(23.70, 90.40), b = GeoPoint(23.71, 90.40); // ~1.1 km
+    final pts = samplePath([a, b], 300);
+    expect(pts.first.lat, a.lat);
+    expect(pts.last.lat, b.lat);
+    expect(pts.length, 5); // 0, 300, 600, 900 m, end
+    expect(distanceMeters(pts[0], pts[1]), closeTo(300, 1));
+  });
+
   test('Env.wsUrl swaps the scheme', () {
     expect(Env.wsUrl.scheme, anyOf('ws', 'wss'));
     expect(Env.wsUrl.path, '/ws');

@@ -481,6 +481,9 @@ func (s *Service) Search(ctx context.Context, riderID uint64, in SearchInput) ([
 	if len(out) > 50 {
 		out = out[:50]
 	}
+	for _, v := range out {
+		v.CorridorMeters = s.corridor()
+	}
 	return out, s.attachDrivers(ctx, out, riderID)
 }
 
@@ -509,9 +512,11 @@ func (s *Service) TripForRider(ctx context.Context, riderID, tripID uint64) (*Tr
 	if !t.Open() && mine == 0 {
 		return nil, errTripNotFound
 	}
-	views := []*TripView{{Trip: t}}
+	views := []*TripView{{Trip: t, CorridorMeters: s.corridor()}}
 	return views[0], s.attachDrivers(ctx, views, riderID)
 }
+
+func (s *Service) corridor() int { return int(math.Round(s.matcher.MaxDetourMeters)) }
 
 // TripForDriver returns one of the driver's own trips.
 func (s *Service) TripForDriver(ctx context.Context, driverID, tripID uint64) (*TripView, error) {
@@ -519,7 +524,7 @@ func (s *Service) TripForDriver(ctx context.Context, driverID, tripID uint64) (*
 	if err != nil {
 		return nil, err
 	}
-	return &TripView{Trip: t}, nil
+	return &TripView{Trip: t, CorridorMeters: s.corridor()}, nil
 }
 
 // Quote prices a pickup/dropoff on a trip without creating a request.

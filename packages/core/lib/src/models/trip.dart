@@ -1,3 +1,4 @@
+import '../maps/geo_math.dart';
 import '../maps/polyline.dart';
 import 'geo_point.dart';
 import 'user.dart';
@@ -110,6 +111,7 @@ class Trip {
     this.driver,
     this.match,
     this.pendingCount = 0,
+    this.corridorMeters = 500,
   });
 
   final int id;
@@ -142,6 +144,10 @@ class Trip {
   /// Bids waiting for the driver (driver's own trips).
   final int pendingCount;
 
+  /// Riders may put pickup and dropoff up to this far from [path], on each side
+  /// (500 m = a 1 km wide corridor).
+  final int corridorMeters;
+
   Stop get origin => stops.first;
   Stop get destination => stops.last;
   List<Stop> get via => stops.length > 2 ? stops.sublist(1, stops.length - 1) : const [];
@@ -173,5 +179,9 @@ class Trip {
     driver: json['driver'] == null ? null : Person.fromJson(json['driver'] as Map<String, dynamic>),
     match: json['match'] == null ? null : TripMatch.fromJson(json['match'] as Map<String, dynamic>),
     pendingCount: json['pending_count'] as int? ?? 0,
+    corridorMeters: json['corridor_meters'] as int? ?? 500,
   );
+
+  /// Whether [p] is inside the corridor riders can tap in.
+  bool inCorridor(GeoPoint p) => distanceToPathMeters(p, path) <= corridorMeters;
 }

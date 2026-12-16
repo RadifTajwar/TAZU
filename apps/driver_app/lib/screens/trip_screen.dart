@@ -167,6 +167,8 @@ class _TripScreenState extends State<TripScreen> {
               child: TazuMap(
                 center: trip.origin.point,
                 fit: trip.path,
+                // Riders can be picked up and dropped anywhere in this band.
+                corridor: MapCorridor(trip.path, trip.corridorMeters.toDouble()),
                 lines: [
                   MapLine('route', trip.path),
                   for (final r in riding) MapLine('rider${r.id}', [r.pickup.point, r.dropoff.point], highlight: true),

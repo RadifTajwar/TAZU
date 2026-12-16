@@ -2,7 +2,7 @@
 
 Shared rides along a driver's own route. Riders don't request rides here: **drivers post where they are going and when**, and riders on the way bid to join part of the trip.
 
-> A driver posts *Jatrabari → Gulshan 1 at 9 PM, via Chankharpul*. A rider at Chankharpul who wants to go to Tejgaon (about 1 km off the route) picks that trip, sets pickup Chankharpul and dropoff Tejgaon for 9:30 PM, sees the estimate (**22 BDT per km** of their part of the trip) and sends a bid. The driver accepts or rejects it.
+> A driver sets *Jatrabari → Gulshan 1, Friday 9 AM* on the map and the route is drawn on the roads. A rider searches for trips going their way, sees each driver's road route, opens one and taps a pickup and dropoff **inside the 1 km wide corridor** around the route (500 m either side), so the driver can pick them up on the way. They see the estimate (**22 BDT per road km**) and send a bid; the driver accepts or rejects it.
 
 Both riders and drivers register with their phone number (drivers also register their vehicle).
 
@@ -55,7 +55,7 @@ Module dependencies only point one way: `trips → payments / notifications / us
 
 Rules the backend enforces:
 
-- **On the way**: pickup and dropoff must each be within `ROUTE_MAX_DETOUR_KM` (2 km) of the route, and the pickup must come before the dropoff in the driver's direction.
+- **On the way (the corridor)**: pickup and dropoff must each be within `ROUTE_MAX_DETOUR_KM` (0.5 km) of the driver's road route, i.e. inside a 1 km wide corridor, and the pickup must come before the dropoff in the driver's direction. Trips carry `corridor_meters`; the apps shade the corridor and the rider app refuses taps outside it.
 - **Road routes**: when the driver posts, the backend asks the routing provider (see "Road routes" below) for the road path through the stops, its road distance and travel time. Riders are matched against that road path.
 - **Fare estimate**: `FARE_PER_KM` (22 BDT) × the rider's **road distance** from pickup to dropoff, rounded up to a whole taka. Search results show an estimate along the driver's path (`~121 BDT` in the app); opening a trip quotes the exact road distance, and that is what the bid is checked against. The estimate is the suggested bid; the rider can bid more or less.
 - **Pickup ETA**: departure time + distance along the road path to the pickup, at the trip's own road speed (or `AVG_SPEED_KMH` without a provider). It's the default pickup time.
@@ -112,7 +112,7 @@ cd backend
 go run ./cmd/simdriver -accept -drive
 ```
 
-It registers (first run) and signs in as a bike driver, posts **Jatrabari → Chankharpul → Gulshan 1** leaving in 30 minutes (`-depart 2h` to change), and prints every event. In the rider app set pickup near Chankharpul and dropoff near Tejgaon, open the trip and send a bid. With `-accept` it accepts every bid; with `-drive` it then starts the trip, picks you up and drops you off.
+It registers (first run) and signs in as a bike driver, posts **Jatrabari → Chankharpul → Gulshan 1** leaving in 30 minutes (`-depart 2h` to change), and prints every event. In the rider app set pickup at Chankharpul and dropoff near Moghbazar (inside the corridor), open the trip and send a bid. With `-accept` it accepts every bid; with `-drive` it then starts the trip, picks you up and drops you off.
 
 ### Workspace scripts
 

@@ -52,11 +52,14 @@ func (f fakeRouter) Route(_ context.Context, stops []geo.Point, _ string) (*rout
 func TestRoadQuoteUsesRoadDistance(t *testing.T) {
 	pay := payments.NewService(nil, "BDT", 22)
 	s := &Service{payments: pay, router: fakeRouter{meters: 7300}, matcher: testMatcher()}
-	m, err := s.matcher.Match(testTrip(), chankharpul.Point(), tejgaon.Point())
+	if s.corridor() != 500 {
+		t.Fatalf("corridor %d", s.corridor())
+	}
+	m, err := s.matcher.Match(testTrip(), chankharpul.Point(), moghbazar.Point())
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := s.roadQuote(context.Background(), testTrip(), chankharpul.Point(), tejgaon.Point(), m)
+	q := s.roadQuote(context.Background(), testTrip(), chankharpul.Point(), moghbazar.Point(), m)
 	// 7.3 road km x 22 BDT = 160.6 -> 161 BDT.
 	if !q.RoadDistance || q.DistanceMeters != 7300 || q.EstimatedFare != 16100 || q.RoutePolyline == "" {
 		t.Fatalf("quote %+v", q)
@@ -64,9 +67,9 @@ func TestRoadQuoteUsesRoadDistance(t *testing.T) {
 
 	// Without a road provider the estimate stays as matched.
 	s.router = routing.Straight{SpeedKmh: 20}
-	m2, _ := s.matcher.Match(testTrip(), chankharpul.Point(), tejgaon.Point())
+	m2, _ := s.matcher.Match(testTrip(), chankharpul.Point(), moghbazar.Point())
 	before := *m2
-	if q2 := s.roadQuote(context.Background(), testTrip(), chankharpul.Point(), tejgaon.Point(), m2); q2.RoadDistance || q2.EstimatedFare != before.EstimatedFare {
+	if q2 := s.roadQuote(context.Background(), testTrip(), chankharpul.Point(), moghbazar.Point(), m2); q2.RoadDistance || q2.EstimatedFare != before.EstimatedFare {
 		t.Fatalf("straight-line quote changed: %+v", q2)
 	}
 }

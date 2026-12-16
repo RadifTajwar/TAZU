@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/geo_point.dart';
+import 'geo_math.dart';
 
 enum PinKind { origin, stop, destination, pickup, dropoff, driver }
 
@@ -25,6 +28,14 @@ class MapLine {
   final bool highlight;
 }
 
+/// A band of [halfWidthMeters] on each side of [path]: where riders may put their pickup and dropoff.
+class MapCorridor {
+  const MapCorridor(this.path, this.halfWidthMeters);
+
+  final List<GeoPoint> path;
+  final double halfWidthMeters;
+}
+
 /// Google Maps wrapped behind TAZU's own types, so the apps never import the
 /// maps SDK directly and a switch to Mapbox only touches this file.
 ///
@@ -35,6 +46,7 @@ class TazuMap extends StatefulWidget {
     required this.center,
     this.pins = const [],
     this.lines = const [],
+    this.corridor,
     this.fit = const [],
     this.onTap,
     this.showMyLocation = true,
@@ -44,6 +56,9 @@ class TazuMap extends StatefulWidget {
   final GeoPoint center;
   final List<MapPin> pins;
   final List<MapLine> lines;
+
+  /// Shaded band around a route (drawn as overlapping circles).
+  final MapCorridor? corridor;
 
   /// When not empty, the camera zooms to show all of these points.
   final List<GeoPoint> fit;
@@ -129,6 +144,7 @@ class _TazuMapState extends State<TazuMap> {
             infoWindow: InfoWindow(title: pin.title),
           ),
       },
+      circles: _corridorCircles(scheme.primary),
       polylines: {
         for (final line in widget.lines)
           Polyline(
@@ -140,6 +156,25 @@ class _TazuMapState extends State<TazuMap> {
           ),
       },
     );
+  }
+
+  Set<Circle> _corridorCircles(Color color) {
+    final c = widget.corridor;
+    if (c == null || c.path.length < 2) return const {};
+    final r = c.halfWidthMeters;
+    // Circles every 0.6 radius keep the band's edge within ~5% of its true width.
+    final centers = samplePath(c.path, math.max(r * 0.6, 50));
+    return {
+      for (var i = 0; i < centers.length; i++)
+        Circle(
+          circleId: CircleId('corridor$i'),
+          center: _latLng(centers[i]),
+          radius: r,
+          strokeWidth: 0,
+          fillColor: color.withValues(alpha: 0.06),
+          consumeTapEvents: false,
+        ),
+    };
   }
 
   @override

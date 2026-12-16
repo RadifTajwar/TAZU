@@ -29,7 +29,8 @@ type Config struct {
 
 	// FarePerKm is the suggested price per km of the rider's segment, in whole currency units (22 BDT).
 	FarePerKm int64
-	// RouteMaxDetourKm is how far a rider's pickup or dropoff may be from the driver's route.
+	// RouteMaxDetourKm is how far a rider's pickup or dropoff may be from the driver's route:
+	// 0.5 km each side makes the 1 km wide corridor riders can tap in.
 	RouteMaxDetourKm float64
 	// AvgSpeedKmh estimates travel time when no road provider gives one.
 	AvgSpeedKmh float64
@@ -67,7 +68,7 @@ func Load() Config {
 		OTPTTL:     getDuration("OTP_TTL", 5*time.Minute),
 
 		FarePerKm:        int64(getInt("FARE_PER_KM", 22)),
-		RouteMaxDetourKm: getFloat("ROUTE_MAX_DETOUR_KM", 2),
+		RouteMaxDetourKm: getFloat("ROUTE_MAX_DETOUR_KM", 0.5),
 		AvgSpeedKmh:      getFloat("AVG_SPEED_KMH", 20),
 
 		RoutingProvider:    get("ROUTING_PROVIDER", ""),

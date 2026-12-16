@@ -167,6 +167,9 @@ type TripView struct {
 	Driver       *users.Person `json:"driver,omitempty"`
 	Match        *Match        `json:"match,omitempty"`
 	PendingCount int           `json:"pending_count,omitempty"` // driver's own trips only
+	// CorridorMeters is how far from the route riders may put their pickup and
+	// dropoff (each side), so the app can draw the corridor and refuse taps outside it.
+	CorridorMeters int `json:"corridor_meters,omitempty"`
 }
 
 // JoinView is a join request with the other party: the rider for drivers, the trip and driver for riders.

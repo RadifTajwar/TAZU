@@ -51,8 +51,9 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
   @override
   void initState() {
     super.initState();
-    _pickup = widget.pickup?.point;
-    _dropoff = widget.dropoff?.point;
+    // Points from the search are kept only if they fall inside this trip's corridor.
+    _pickup = widget.pickup != null && trip.inCorridor(widget.pickup!.point) ? widget.pickup!.point : null;
+    _dropoff = widget.dropoff != null && trip.inCorridor(widget.dropoff!.point) ? widget.dropoff!.point : null;
     _pickupName = TextEditingController(text: widget.pickup?.address ?? '');
     _dropoffName = TextEditingController(text: widget.dropoff?.address ?? '');
     _pickupAt = widget.pickupAt;
@@ -80,7 +81,21 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
     _bid.text = (m.estimatedFare ~/ 100).toString();
   }
 
+  /// Pickup and dropoff must be inside the corridor around the driver's route.
   void _onMapTap(GeoPoint p) {
+    if (!trip.inCorridor(p)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'That is ${formatDistance(distanceToPathMeters(p, trip.path).round())} from the driver\'s route. '
+              'Tap inside the shaded band (within ${trip.corridorMeters} m of the road).',
+            ),
+          ),
+        );
+      return;
+    }
     setState(() {
       if (_target == PointTarget.pickup) {
         _pickup = p;
@@ -175,6 +190,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
               center: trip.origin.point,
               onTap: _onMapTap,
               fit: route,
+              corridor: MapCorridor(route, trip.corridorMeters.toDouble()),
               lines: [
                 MapLine('route', route),
                 if (mine.length > 1)
@@ -222,7 +238,11 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
                 const SizedBox(height: 20),
                 Text('Your part of the trip', style: text.titleMedium),
                 const SizedBox(height: 4),
-                Text('Tap the map to place your pickup and dropoff near the route.', style: text.bodySmall),
+                Text(
+                  'Tap the map inside the shaded band (${trip.corridorMeters} m either side of the driver\'s road) '
+                  'to place your pickup, then your dropoff further along the way.',
+                  style: text.bodySmall,
+                ),
                 const SizedBox(height: 12),
                 PointFields(
                   target: _target,

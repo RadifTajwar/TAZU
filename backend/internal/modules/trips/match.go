@@ -39,10 +39,10 @@ func (m Matcher) Match(t *Trip, pickup, dropoff geo.Point) (*Match, error) {
 	switch {
 	case p.OffRouteMeters > m.MaxDetourMeters:
 		return nil, httpx.NewError(http.StatusUnprocessableEntity, fmt.Sprintf(
-			"your pickup is %.1f km from the driver's route (max %.1f km)", p.OffRouteMeters/1000, m.MaxDetourMeters/1000))
+			"your pickup is %s from the driver's route; pick a point within %s of it", meters(p.OffRouteMeters), meters(m.MaxDetourMeters)))
 	case d.OffRouteMeters > m.MaxDetourMeters:
 		return nil, httpx.NewError(http.StatusUnprocessableEntity, fmt.Sprintf(
-			"your dropoff is %.1f km from the driver's route (max %.1f km)", d.OffRouteMeters/1000, m.MaxDetourMeters/1000))
+			"your dropoff is %s from the driver's route; pick a point within %s of it", meters(d.OffRouteMeters), meters(m.MaxDetourMeters)))
 	case d.AlongMeters <= p.AlongMeters:
 		return nil, httpx.NewError(http.StatusUnprocessableEntity,
 			"the driver passes your dropoff before your pickup; this trip goes the other way")
@@ -70,4 +70,12 @@ func (m Matcher) Match(t *Trip, pickup, dropoff geo.Point) (*Match, error) {
 		FarePerKm:           m.Pricing.FarePerKm(),
 		Currency:            m.Pricing.Currency(),
 	}, nil
+}
+
+// meters formats a distance for messages: "450 m", "1.2 km".
+func meters(m float64) string {
+	if m < 1000 {
+		return fmt.Sprintf("%.0f m", math.Round(m/10)*10)
+	}
+	return fmt.Sprintf("%.1f km", m/1000)
 }
