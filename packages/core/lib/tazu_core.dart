@@ -11,6 +11,7 @@ export 'src/config/env.dart';
 export 'src/format.dart';
 export 'src/location/location_service.dart';
 export 'src/maps/geo_math.dart';
+export 'src/maps/place_names.dart';
 export 'src/maps/polyline.dart';
 export 'src/maps/tazu_map.dart';
 export 'src/models/geo_point.dart';

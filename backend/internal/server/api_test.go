@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"tazu/backend/internal/config"
 	"tazu/backend/internal/platform/cache"
 	"tazu/backend/internal/platform/database"
@@ -43,7 +45,10 @@ func stop(p map[string]any, name string) map[string]any {
 	return map[string]any{"lat": p["lat"], "lng": p["lng"], "address": name}
 }
 
-var api *httptest.Server
+var (
+	api    *httptest.Server
+	testDB *gorm.DB
+)
 
 func TestMain(m *testing.M) {
 	dsn := os.Getenv("TAZU_TEST_MYSQL_DSN")
@@ -59,6 +64,7 @@ func TestMain(m *testing.M) {
 		"APP_ENV": "development", "MYSQL_DSN": dsn, "REDIS_ADDR": redisAddr, "DEV_OTP_CODE": "123456",
 		"JWT_SECRET": "test-secret", "FARE_PER_KM": "22", "ROUTE_MAX_DETOUR_KM": "0.5",
 		"ROUTING_PROVIDER": "straight", // no network in tests
+		"NOMINATIM_URL":    "off",
 	} {
 		os.Setenv(k, v)
 	}
@@ -67,6 +73,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	testDB = db
 	if err := database.Migrate(db, migrations.FS); err != nil {
 		panic(err)
 	}
@@ -605,4 +612,42 @@ func TestWebSocketTokenWorks(t *testing.T) {
 	if bad.StatusCode != 401 {
 		t.Fatalf("bad ws token: %d", bad.StatusCode)
 	}
+}
+
+func TestPlaceNames(t *testing.T) {
+	r := signUp(t, "rider", "Rafi Rider")
+	res := r.ok("GET", "/places/reverse?lat=23.7236&lng=90.3985", nil)
+	if _, ok := res["name"]; !ok {
+		t.Fatalf("reverse: %v", res)
+	}
+	r.fails(400, "", "GET", "/places/reverse?lat=abc&lng=90", nil)
+	if res := call(t, "", "GET", "/places/reverse?lat=23.7&lng=90.4", nil); res.status != 401 {
+		t.Fatalf("place names without signing in: %d", res.status)
+	}
+}
+
+func TestExpiredTripsAreHidden(t *testing.T) {
+	d := signUp(t, "driver", "Late Driver")
+	r := signUp(t, "rider", "Rafi Rider")
+	// Posted to leave in 5 minutes; the clock can't be moved here, so check the rule on a
+	// trip whose departure we push into the past directly.
+	trip := d.postTrip(5*time.Minute, 1)
+	if err := testDB.Exec("UPDATE trips SET departure_at = ? WHERE id = ?", time.Now().Add(-time.Hour).UTC(), trip).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range r.ok("GET", "/trips/", nil)["trips"].([]any) {
+		if int(x.(map[string]any)["id"].(float64)) == trip {
+			t.Fatal("a trip due an hour ago that never started is still listed")
+		}
+	}
+	r.fails(409, "hasn't started", "POST", fmt.Sprintf("/trips/%d/join", trip), bid(chankharpul, moghbazar, 9000))
+	// The driver can still start it late.
+	d.ok("POST", fmt.Sprintf("/trips/%d/start", trip), nil)
+}
+
+func TestBidFloor(t *testing.T) {
+	d := signUp(t, "driver", "Karim Driver")
+	r := signUp(t, "rider", "Rafi Rider")
+	trip := d.postTrip(time.Hour, 1)
+	r.fails(400, "half the estimate", "POST", fmt.Sprintf("/trips/%d/join", trip), bid(chankharpul, moghbazar, 100))
 }

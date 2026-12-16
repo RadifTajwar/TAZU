@@ -25,6 +25,8 @@ const chankharpul = GeoPoint(23.7236, 90.3985);
 const gulshan1 = GeoPoint(23.7806, 90.4163);
 const moghbazar = GeoPoint(23.7521, 90.4054); // ~200 m off the route
 const tejgaon = GeoPoint(23.7639, 90.3925); // ~1.1 km off the route
+const nearChankharpul = GeoPoint(23.7245, 90.3995);
+const nearMoghbazar = GeoPoint(23.7510, 90.4060);
 
 final _rand = Random();
 
@@ -87,7 +89,7 @@ Future<void> tapMapAt(WidgetTester tester, GeoPoint p, {Finder? map, double top 
   final mapFinder = (map ?? find.byType(FlutterMap)).first;
   final box = tester.renderObject<RenderBox>(mapFinder);
   // [top] keeps clear of anything drawn over the top of the map.
-  final inner = Rect.fromLTRB(30, top, box.size.width - 30, box.size.height - 30);
+  final inner = Rect.fromLTRB(30, top, box.size.width - 70, box.size.height - 30); // right: zoom buttons
   for (var i = 0; i < 30 && !inner.contains(mapOffsetOf(tester, p, map: mapFinder)); i++) {
     final center = inner.center;
     var delta = center - mapOffsetOf(tester, p, map: mapFinder);

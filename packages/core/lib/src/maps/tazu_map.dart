@@ -234,19 +234,32 @@ class _TazuMapState extends State<TazuMap> {
             SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
           ],
         ),
-        if (_me != null)
-          Positioned(
-            right: 12,
-            top: 12,
-            child: FloatingActionButton.small(
-              heroTag: null,
-              tooltip: 'My location',
-              onPressed: () => _controller.move(_me!, math.max(_controller.camera.zoom, 15)),
-              child: const Icon(Icons.my_location),
-            ),
+        // Zoom buttons: pinching is awkward one-handed (and on an emulator).
+        Positioned(
+          right: 8,
+          bottom: 24,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_me != null)
+                _MapButton(
+                  icon: Icons.my_location,
+                  tooltip: 'My location',
+                  onPressed: () => _controller.move(_me!, math.max(_controller.camera.zoom, 15)),
+                ),
+              _MapButton(icon: Icons.add, tooltip: 'Zoom in', onPressed: () => _zoomBy(1)),
+              _MapButton(icon: Icons.remove, tooltip: 'Zoom out', onPressed: () => _zoomBy(-1)),
+            ],
           ),
+        ),
       ],
     );
+  }
+
+  void _zoomBy(double delta) {
+    if (!_ready) return;
+    final camera = _controller.camera;
+    _controller.move(camera.center, (camera.zoom + delta).clamp(3, 18));
   }
 
   List<CircleMarker> _corridorCircles(Color color) {
@@ -284,4 +297,23 @@ class _Pin extends StatelessWidget {
     // (tapping near a pin is how riders move it).
     return t == null || t.isEmpty ? icon : Semantics(label: t, child: icon);
   }
+}
+
+class _MapButton extends StatelessWidget {
+  const _MapButton({required this.icon, required this.tooltip, required this.onPressed});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: IconButton.filledTonal(
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      visualDensity: VisualDensity.compact,
+    ),
+  );
 }

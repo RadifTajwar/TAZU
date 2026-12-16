@@ -2,8 +2,12 @@
 package server
 
 import (
+	"log/slog"
+	"strconv"
+
 	"context"
 	"net/http"
+	"tazu/backend/internal/platform/geocode"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -42,6 +46,12 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 		Provider: cfg.RoutingProvider, GoogleAPIKey: cfg.GoogleRoutesAPIKey, OSRMURL: cfg.OSRMURL, AvgSpeedKmh: cfg.AvgSpeedKmh,
 	}, rdb)
 	tripSvc := trips.NewService(db, userRepo, paySvc, notifySvc, hub, router, cfg.RouteMaxDetourKm, cfg.AvgSpeedKmh)
+
+	nominatim := cfg.NominatimURL
+	if nominatim == "off" {
+		nominatim = ""
+	}
+	places := geocode.New(nominatim, cfg.GeocodeLanguage, rdb)
 
 	locSvc := location.NewService(rdb, hub)
 	locSvc.SetAudience(tripSvc.Audience)
@@ -87,6 +97,21 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 			r.Route("/trips", tripHandler.TripRoutes)
 			r.Route("/joins", tripHandler.JoinRoutes)
 			r.Route("/payments", payHandler.Routes)
+			// GET /places/reverse?lat=..&lng=.. -> {"name": "Chankharpul, Bangshal"} ("" when unknown)
+			r.Get("/places/reverse", func(w http.ResponseWriter, r *http.Request) {
+				lat, err1 := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)
+				lng, err2 := strconv.ParseFloat(r.URL.Query().Get("lng"), 64)
+				if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+					httpx.Error(w, http.StatusBadRequest, "lat and lng are required")
+					return
+				}
+				name, err := places.Name(r.Context(), lat, lng)
+				if err != nil {
+					// A missing name is not worth failing over: the person can type one.
+					slog.Warn("reverse geocoding failed", "err", err)
+				}
+				httpx.JSON(w, http.StatusOK, map[string]string{"name": name})
+			})
 		})
 	})
 

@@ -36,6 +36,21 @@ void main() {
     await waitFor(tester, find.textContaining('pass your pickup and dropoff'));
     await waitForInList(tester, find.textContaining(driverName));
 
+    // The place names fill in by themselves.
+    await waitFor(tester, find.text('Chankharpul Road, Chankharpul'));
+    await waitFor(tester, find.text('Moghbazar Road, Moghbazar'));
+
+    // With both set, a tap on the map moves nothing (and says how to move a pin).
+    final before = mapOffsetOf(tester, moghbazar);
+    await tapMapAt(tester, nearMoghbazar);
+    expect(find.textContaining('To move one, press its button'), findsOneWidget);
+    expect(mapOffsetOf(tester, moghbazar), before, reason: 'the map must not jump');
+
+    // Choose the pickup, then tap: only the pickup moves.
+    await tapOn(tester, find.byKey(const ValueKey('select-pickup')));
+    await tapMapAt(tester, nearChankharpul);
+    await waitFor(tester, find.textContaining('pass your pickup and dropoff'));
+
     // Clear the pickup: the search goes back to all trips, and the next tap sets the pickup again.
     await tapOn(tester, find.byKey(const ValueKey('clear-pickup')));
     await settle(tester);
@@ -44,6 +59,7 @@ void main() {
 
     // Undo brings it back (and the matching search).
     await tapOn(tester, find.text('Undo'));
+    await tapOn(tester, find.text('Undo')); // the move, then the removal
     await waitFor(tester, find.textContaining('pass your pickup and dropoff'));
     expect(find.text('Pickup name'), findsOneWidget);
     await waitForInList(tester, find.textContaining(driverName));
@@ -72,6 +88,16 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('name-dropoff')), 'Moghbazar');
 
     // Send the bid: back on My rides, waiting for the driver.
+    // A bid far below the estimate is refused on the page, with the reason.
+    final realBid = tester.widget<TextField>(find.byKey(const ValueKey('bid'))).controller!.text;
+    await tester.enterText(find.byKey(const ValueKey('bid')), '1');
+    await tapOn(tester, find.textContaining('Send bid'));
+    expect(find.byKey(const ValueKey('send-error')), findsOneWidget);
+    expect(find.textContaining('Bid at least'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('bid')), realBid);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('send-error')), findsNothing);
+
     await tapOn(tester, find.textContaining('Send bid'));
     await waitFor(tester, find.text('Waiting for the driver'));
 

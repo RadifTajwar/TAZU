@@ -49,6 +49,15 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
   final _message = TextEditingController();
   bool _sending = false;
 
+  /// Why the bid can't be sent (the server's answer, or a check here), shown above the button.
+  String? _sendError;
+
+  /// The view the map opens on, fixed when the page opens so taps never make it jump.
+  late final List<GeoPoint> _initialView;
+
+  /// How far from the driver's estimated pickup time a rider may ask to be picked up.
+  static const _pickupWindow = Duration(hours: 2);
+
   @override
   void initState() {
     super.initState();
@@ -57,9 +66,16 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
       pickup: widget.pickup != null && trip.inCorridor(widget.pickup!.point) ? widget.pickup!.point : null,
       dropoff: widget.dropoff != null && trip.inCorridor(widget.dropoff!.point) ? widget.dropoff!.point : null,
     )..addListener(_requote);
-    _pickupName = TextEditingController(text: widget.pickup?.address ?? '');
-    _dropoffName = TextEditingController(text: widget.dropoff?.address ?? '');
+    _pickupName = TextEditingController(text: _points.pickup == null ? '' : widget.pickup!.address);
+    _dropoffName = TextEditingController(text: _points.dropoff == null ? '' : widget.dropoff!.address);
     _pickupAt = widget.pickupAt;
+    syncPlaceNames(_points, PlaceNames(s.trips), pickupName: _pickupName, dropoffName: _dropoffName);
+    // Open on the rider's part of the route when we know it, so the band is wide enough to tap;
+    // otherwise on the whole route.
+    _initialView = _points.complete ? [_pickup!, _dropoff!] : trip.path;
+    _bid.addListener(() {
+      if (_sendError != null) setState(() => _sendError = null);
+    });
     _bid.addListener(() => setState(() {}));
     // The search's estimate only holds if both searched points were kept.
     if (trip.match != null && _points.complete) {
@@ -82,7 +98,16 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
   void _setQuote(TripMatch m) {
     _quote = m;
     _quoteError = null;
+    _sendError = null;
     _bid.text = (m.estimatedFare ~/ 100).toString();
+    // A time picked for the old points may no longer fit the new ETA.
+    if (_pickupAt != null && _pickupAt!.difference(m.pickupEta).abs() > _pickupWindow) _pickupAt = null;
+  }
+
+  /// The lowest bid, in whole taka: half the estimate, rounded up to 10 (at least 10).
+  int get _minBid {
+    final estimate = (_quote?.estimatedFare ?? 0) ~/ 100;
+    return (((estimate / 2) / 10).ceil() * 10).clamp(10, 100000);
   }
 
   /// Pickup and dropoff must be inside the corridor around the driver's route.
@@ -100,7 +125,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
         );
       return;
     }
-    _points.tap(p); // quotes again through the listener
+    if (_points.tap(p) == null) hintMove(context); // otherwise it quotes again through the listener
   }
 
   /// Quotes the current points. The old quote is dropped at once, so a bid is
@@ -125,26 +150,49 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
 
   void _stepBid(int delta) {
     final now = int.tryParse(_bid.text) ?? 0;
-    final next = (now + delta).clamp(1, 100000);
+    final next = (now + delta).clamp(_minBid, 100000);
     setState(() => _bid.text = '$next');
   }
 
   Future<void> _pickTime() async {
-    final initial = _pickupAt ?? _quote?.pickupEta ?? trip.departureAt;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null) return;
-    var at = DateTime(initial.year, initial.month, initial.day, time.hour, time.minute);
-    // A time earlier than departure on a late-night trip means after midnight.
-    if (at.isBefore(trip.departureAt.subtract(const Duration(hours: 1)))) at = at.add(const Duration(days: 1));
-    setState(() => _pickupAt = at);
+    final eta = _quote?.pickupEta ?? trip.departureAt;
+    final initial = _pickupAt ?? eta;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      helpText: 'Driver passes around ${formatClock(eta)}',
+    );
+    if (time == null || !mounted) return;
+    // The clock time nearest the driver's ETA (so 12:30 AM after an 11:50 PM ETA is the next day).
+    final candidates = [
+      for (final day in [-1, 0, 1]) DateTime(eta.year, eta.month, eta.day + day, time.hour, time.minute),
+    ]..sort((a, b) => a.difference(eta).abs().compareTo(b.difference(eta).abs()));
+    final at = candidates.first;
+    if (at.difference(eta).abs() > _pickupWindow) {
+      setState(
+        () => _sendError =
+            'The driver passes your pickup around ${formatClock(eta)}. '
+            'Pick a time within ${_pickupWindow.inHours} hours of that.',
+      );
+      return;
+    }
+    setState(() {
+      _pickupAt = at;
+      _sendError = null;
+    });
   }
 
   Future<void> _send() async {
     final quote = _quote;
     final bid = int.tryParse(_bid.text);
     if (quote == null || _pickup == null || _dropoff == null) return;
-    if (bid == null || bid < 1) return _toast('Enter your bid in taka.');
-    setState(() => _sending = true);
+    if (bid == null || bid < _minBid) {
+      return setState(() => _sendError = 'Bid at least $_minBid ${quote.currency} (half the estimate).');
+    }
+    setState(() {
+      _sending = true;
+      _sendError = null;
+    });
     try {
       final join = await s.trips.join(
         trip.id,
@@ -160,14 +208,11 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
       );
       Navigator.of(context).pop(join);
     } on ApiException catch (e) {
-      _toast(e.message);
+      // Shown on the page, next to the button, not only in a passing message.
+      if (mounted) setState(() => _sendError = e.message);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
-  }
-
-  void _toast(String msg) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -183,11 +228,11 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
       body: ListView(
         children: [
           SizedBox(
-            height: 260,
+            height: MediaQuery.sizeOf(context).height * 0.42,
             child: TazuMap(
               center: trip.origin.point,
               onTap: _onMapTap,
-              fit: route,
+              fit: _initialView,
               corridor: MapCorridor(route, trip.corridorMeters.toDouble()),
               lines: [
                 MapLine('route', route),
@@ -295,6 +340,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
+                          key: const ValueKey('bid'),
                           controller: _bid,
                           keyboardType: TextInputType.number,
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -328,6 +374,15 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
                       hintText: 'I will wait in front of the mosque',
                     ),
                   ),
+                  if (_sendError != null)
+                    Card(
+                      key: const ValueKey('send-error'),
+                      color: scheme.errorContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(_sendError!, style: TextStyle(color: scheme.onErrorContainer)),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   FilledButton(
                     onPressed: _sending || trip.seatsLeft <= 0 ? null : _send,

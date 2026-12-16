@@ -38,6 +38,17 @@ class TripsApi {
   );
 
   /// Sends the driver a bid. [bidAmount] is in minor units.
+  /// A short name for the place at [p] ("Chankharpul, Bangshal"), or "" when none is known.
+  /// Never throws: a missing name only means the person types one.
+  Future<String> placeName(GeoPoint p) async {
+    try {
+      final res = await _api.get('/places/reverse', query: {'lat': p.lat, 'lng': p.lng});
+      return (res['name'] as String?) ?? '';
+    } on ApiException {
+      return '';
+    }
+  }
+
   Future<JoinRequest> join(
     int tripId, {
     required Stop pickup,

@@ -146,6 +146,10 @@ The map is `TazuMap` in `tazu_core`, the only place that imports a map library (
 
 The default tiles come from the public `tile.openstreetmap.org` server, which is fine for development but has a [fair-use policy](https://operations.osmfoundation.org/policies/tiles/) and requires the "© OpenStreetMap contributors" credit shown on the map. Before release, point `TazuMap.tileUrl` (set it in each app's `main.dart`) at a tile provider with a production plan (for example MapTiler, Stadia Maps or Thunderforest, which have free tiers) or a self-hosted tile server.
 
+## Place names (Nominatim, free)
+
+When a rider or driver taps the map, the name field fills in by itself ("Moghbazar Road, Moghbazar") unless they typed their own. The backend asks OpenStreetMap's [Nominatim](https://nominatim.org) (`GET /api/v1/places/reverse?lat=&lng=`), keeps answers in Redis for 30 days and sends at most one request a second, as the public server's policy asks. Set `NOMINATIM_URL` to your own Nominatim before real traffic, `GEOCODE_LANGUAGE=bn` for Bangla names, or `NOMINATIM_URL=off` to turn names off.
+
 ## Push notifications (FCM)
 
 Placeholders only for now. The WebSocket already carries every event while the app is open, so push is needed only for background alerts.

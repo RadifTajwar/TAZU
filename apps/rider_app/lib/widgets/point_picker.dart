@@ -7,8 +7,9 @@ enum PointTarget { pickup, dropoff }
 /// The rider's pickup and dropoff while they tap the map.
 ///
 /// - A tap sets the pickup first, then the dropoff.
-/// - Once both are set, a tap moves whichever pin is closer to the tap.
-/// - Choosing a row ([select]) makes the next tap set that point, whatever is nearer.
+/// - Once both are set, a tap changes nothing: to move a pin, choose its row
+///   ([select]) and then tap. (Moving the nearer pin on any tap made the map
+///   feel like it jumped under the rider's finger.)
 /// - Each point can be cleared, and every change can be undone.
 class PointPicker extends ChangeNotifier {
   PointPicker({this._pickup, this._dropoff});
@@ -27,9 +28,8 @@ class PointPicker extends ChangeNotifier {
   /// The point the user chose to set next, if they chose one.
   PointTarget? get selected => _selected;
 
-  /// The point a tap at an unknown place would set: the chosen one, else the
-  /// first one missing. Null when both are set and nothing is chosen (a tap
-  /// then moves the nearer pin).
+  /// The point the next tap sets: the chosen one, else the first one missing.
+  /// Null when both are set and nothing is chosen (a tap then changes nothing).
   PointTarget? get next =>
       _selected ??
       (_pickup == null
@@ -44,9 +44,10 @@ class PointPicker extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets or moves a point at [p]. Returns which point changed.
-  PointTarget tap(GeoPoint p) {
-    final target = next ?? _nearest(p);
+  /// Sets or moves a point at [p]. Returns which point changed, or null if none did.
+  PointTarget? tap(GeoPoint p) {
+    final target = next;
+    if (target == null) return null;
     _save();
     if (target == PointTarget.pickup) {
       _pickup = p;
@@ -57,9 +58,6 @@ class PointPicker extends ChangeNotifier {
     notifyListeners();
     return target;
   }
-
-  PointTarget _nearest(GeoPoint p) =>
-      distanceMeters(p, _pickup!) <= distanceMeters(p, _dropoff!) ? PointTarget.pickup : PointTarget.dropoff;
 
   void clear(PointTarget target) {
     if ((target == PointTarget.pickup ? _pickup : _dropoff) == null) return;
@@ -137,7 +135,7 @@ class PointFields extends StatelessWidget {
     PointTarget.pickup => picker.pickup == null ? 'Tap the map where you get on.' : 'Tap the map to move your pickup.',
     PointTarget.dropoff =>
       picker.dropoff == null ? 'Now tap the map where you get off.' : 'Tap the map to move your dropoff.',
-    null => 'Tap near a pin to move it, or press × to remove it.',
+    null => 'To move a pin, press its button on the left, then tap the map. × removes it.',
   };
 
   Widget _row(
@@ -156,7 +154,7 @@ class PointFields extends StatelessWidget {
         IconButton.filledTonal(
           key: ValueKey('select-${t.name}'),
           isSelected: active,
-          icon: Icon(icon),
+          icon: Icon(point == null ? icon : Icons.edit_location_alt),
           tooltip: point == null ? 'Set $label on the map' : 'Move $label: then tap the map',
           onPressed: () => picker.select(t),
         ),
@@ -192,4 +190,42 @@ class PointFields extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Says how to move a pin, after a tap on the map that changed nothing.
+void hintMove(BuildContext context) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      const SnackBar(
+        content: Text('Both points are set. To move one, press its button below the map, then tap the new place.'),
+      ),
+    );
+}
+
+/// Keeps the pickup and dropoff name fields in step with the points: a new or
+/// moved point gets its place name (unless the rider typed their own), a
+/// removed point loses it. Works for taps, clears and undo alike.
+void syncPlaceNames(
+  PointPicker picker,
+  PlaceNames names, {
+  required TextEditingController pickupName,
+  required TextEditingController dropoffName,
+}) {
+  var pickup = picker.pickup, dropoff = picker.dropoff;
+  void sync(GeoPoint? before, GeoPoint? now, TextEditingController field) {
+    if (before == now) return;
+    if (now == null) {
+      names.forget(field);
+    } else {
+      names.fill(field, now);
+    }
+  }
+
+  picker.addListener(() {
+    sync(pickup, picker.pickup, pickupName);
+    sync(dropoff, picker.dropoff, dropoffName);
+    pickup = picker.pickup;
+    dropoff = picker.dropoff;
+  });
 }

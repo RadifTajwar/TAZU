@@ -51,9 +51,10 @@ The end-to-end tests drive the real screens with taps and drags (including tappi
 
 ### Rider: find a ride
 
-- ✅ Without points: every upcoming trip.
+- ✅ Without points: every upcoming trip. Trips 15 minutes past departure that never started are hidden and refuse bids.
 - ✅ Pickup then dropoff: only drivers passing both, in order, with a fare estimate.
-- ✅ Tap again near a pin to move it; × removes a point; Undo brings it back; Clear resets everything.
+- ✅ With both points set, a tap moves nothing and the map doesn't jump; to move a pin, press its button, then tap. × removes a point; Undo brings it back; Clear resets everything.
+- ✅ Place names fill in from the map (Nominatim) unless the rider typed one.
 - ✅ Wrong direction, or a dropoff far from the route: trip not listed.
 - ✅ The results line always describes the results shown (no stale "N drivers pass…").
 - 👀 "Any time" filter: pick a date and time.
@@ -63,10 +64,11 @@ The end-to-end tests drive the real screens with taps and drags (including tappi
 - ✅ Points from the search are kept if inside the shaded band.
 - ✅ A tap outside the 1 km band (500 m each side) is refused with the distance; nothing changes.
 - ✅ Changing a point drops the old price at once and quotes again; no bid on stale points.
-- ✅ Fare = 22 BDT × road km, rounded up to whole taka; a bid without an amount is the estimate.
+- ✅ Fare = 22 BDT × road km, rounded up to whole taka; a bid without an amount is the estimate; bids below half the estimate are refused, with the reason shown on the page.
+- ✅ The trip page opens on the rider's part of the route, so the band is wide enough to tap; zoom buttons on every map.
 - ✅ Bids must be whole taka, not negative, not absurdly high; one open bid per trip; double taps make one bid.
 - ✅ Bid sent: My rides shows "Waiting for the driver"; the driver's accept shows up live.
-- 👀 Bid −10/+10 buttons; pickup time picker (after midnight); message.
+- 👀 Bid −10/+10 buttons (−10 stops at half the estimate); pickup time picker: a time more than 2 hours from the driver's ETA is refused on the page; after-midnight trips; message.
 
 ### Driver: requests and the ride
 

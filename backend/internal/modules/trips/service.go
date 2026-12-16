@@ -32,9 +32,11 @@ var (
 
 const (
 	maxStops       = 10
-	searchLookback = 3 * time.Hour       // started trips stay joinable while on the road
-	searchHorizon  = 14 * 24 * time.Hour // how far ahead riders can see
-	searchWindow   = 2 * time.Hour       // with a desired time, ETA must be this close
+	searchLookback = 3 * time.Hour // started trips stay joinable while on the road
+	// A trip still "scheduled" this long after its departure time never left: riders don't see it.
+	notStartedGrace = 15 * time.Minute
+	searchHorizon   = 14 * 24 * time.Hour // how far ahead riders can see
+	searchWindow    = 2 * time.Hour       // with a desired time, ETA must be this close
 )
 
 type Service struct {
@@ -470,8 +472,9 @@ func (s *Service) Search(ctx context.Context, riderID uint64, in SearchInput) ([
 	now := s.now()
 	var ts []Trip
 	err := s.db.WithContext(ctx).
-		Where("status IN ? AND seats_taken < seats_total AND departure_at BETWEEN ? AND ?",
-			OpenTripStatuses, now.Add(-searchLookback), now.Add(searchHorizon)).
+		Where("seats_taken < seats_total AND departure_at <= ?", now.Add(searchHorizon)).
+		Where("(status = ? AND departure_at >= ?) OR (status = ? AND departure_at >= ?)",
+			TripScheduled, now.Add(-notStartedGrace), TripStarted, now.Add(-searchLookback)).
 		Order("departure_at ASC").Limit(300).Find(&ts).Error
 	if err != nil {
 		return nil, err
@@ -594,6 +597,9 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 	if !t.Open() {
 		return nil, httpx.NewError(http.StatusConflict, "this trip is over")
 	}
+	if t.Status == TripScheduled && t.DepartureAt.Before(s.now().Add(-notStartedGrace)) {
+		return nil, httpx.NewError(http.StatusConflict, "this trip was due to leave a while ago and hasn't started")
+	}
 	if t.SeatsLeft() <= 0 {
 		return nil, httpx.NewError(http.StatusConflict, "this trip is full")
 	}
@@ -608,6 +614,9 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 	}
 	if bid < 100 || bid%100 != 0 {
 		return nil, httpx.NewError(http.StatusBadRequest, "bid must be a whole amount of at least 1 "+m.Currency)
+	}
+	if bid*2 < m.EstimatedFare {
+		return nil, httpx.NewError(http.StatusBadRequest, "bid at least half the estimate ("+money(((m.EstimatedFare+1)/2+99)/100*100, m.Currency)+")")
 	}
 	if bid > max(10*m.EstimatedFare, 100_000) {
 		return nil, httpx.NewError(http.StatusBadRequest, "that bid looks too high; check the amount")

@@ -51,6 +51,7 @@ class _FindScreenState extends State<FindScreen> {
         })
         .catchError((Object _) {});
     _points.addListener(_pointsChanged);
+    syncPlaceNames(_points, PlaceNames(s.trips), pickupName: _pickupName, dropoffName: _dropoffName);
     _search();
   }
 
@@ -61,6 +62,10 @@ class _FindScreenState extends State<FindScreen> {
     _pickupName.dispose();
     _dropoffName.dispose();
     super.dispose();
+  }
+
+  void _onMapTap(GeoPoint p) {
+    if (_points.tap(p) == null) hintMove(context);
   }
 
   /// Searches again when both points are set (drivers passing them), and when
@@ -148,7 +153,6 @@ class _FindScreenState extends State<FindScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final matched = _points.complete;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Where are you going?'),
@@ -161,14 +165,13 @@ class _FindScreenState extends State<FindScreen> {
             child: TazuMap(
               center: _center,
               zoom: 12, // most of the city, so riders see which way the drivers go
-              onTap: _points.tap,
+              onTap: _onMapTap,
               pins: [
                 if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Pickup'),
                 if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Dropoff'),
               ],
               // The routes of the drivers found, so you can see which way each one goes.
               lines: [for (final t in (_trips ?? const <Trip>[]).take(10)) MapLine('trip${t.id}', t.path)],
-              fit: matched ? [_pickup!, _dropoff!] : const [],
             ),
           ),
           Padding(

@@ -33,6 +33,8 @@ class _PostTripScreenState extends State<PostTripScreen> {
   final _note = TextEditingController();
   bool _busy = false;
 
+  late final _names = PlaceNames(s.trips);
+
   /// The stop the next map tap moves, if the driver chose one; otherwise a tap adds a stop.
   int? _moving;
 
@@ -121,16 +123,18 @@ class _PostTripScreenState extends State<PostTripScreen> {
       return _toast('A trip can have at most 10 stops. Remove one, or use its move button to change it.');
     }
     _save();
+    late _StopDraft changed;
     setState(() {
       if (moving != null && moving < _stops.length) {
-        _stops[moving].point = p;
+        changed = _stops[moving]..point = p;
         _moving = null;
       } else if (_stops.length < 2) {
-        _stops.add(_StopDraft(p));
+        _stops.add(changed = _StopDraft(p));
       } else {
-        _stops.insert(_stops.length - 1, _StopDraft(p));
+        _stops.insert(_stops.length - 1, changed = _StopDraft(p));
       }
     });
+    _names.fill(changed.address, p); // the place name, unless the driver typed one
     _stopsChanged();
   }
 

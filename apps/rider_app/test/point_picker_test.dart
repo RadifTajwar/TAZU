@@ -18,13 +18,11 @@ void main() {
     expect(p.next, isNull);
   });
 
-  test('with both set, a tap moves the nearer pin (the pickup can be moved, not only the dropoff)', () {
+  test('with both set, a plain tap changes nothing (no jumping pins)', () {
     final p = PointPicker(pickup: chankharpul, dropoff: moghbazar);
-    expect(p.tap(nearChankharpul), PointTarget.pickup);
-    expect(p.pickup, nearChankharpul);
-    expect(p.dropoff, moghbazar);
-    expect(p.tap(nearMoghbazar), PointTarget.dropoff);
-    expect(p.dropoff, nearMoghbazar);
+    expect(p.tap(nearChankharpul), isNull);
+    expect((p.pickup, p.dropoff), (chankharpul, moghbazar));
+    expect(p.canUndo, isFalse);
   });
 
   test('choosing a row makes the next tap set that point, once', () {
@@ -56,6 +54,7 @@ void main() {
     p
       ..tap(chankharpul)
       ..tap(moghbazar)
+      ..select(PointTarget.dropoff)
       ..tap(nearMoghbazar)
       ..clear(PointTarget.pickup);
     p.undo();

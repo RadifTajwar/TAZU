@@ -40,6 +40,10 @@ type Config struct {
 	GoogleRoutesAPIKey string
 	OSRMURL            string
 
+	// Place names for map taps (reverse geocoding). "off" turns them off.
+	NominatimURL    string
+	GeocodeLanguage string
+
 	Currency string
 
 	FCMCredentialsFile string
@@ -74,6 +78,8 @@ func Load() Config {
 		RoutingProvider:    get("ROUTING_PROVIDER", ""),
 		GoogleRoutesAPIKey: get("GOOGLE_ROUTES_API_KEY", ""),
 		OSRMURL:            get("OSRM_URL", PublicOSRM),
+		NominatimURL:       get("NOMINATIM_URL", "https://nominatim.openstreetmap.org"),
+		GeocodeLanguage:    get("GEOCODE_LANGUAGE", "en"),
 
 		Currency: get("CURRENCY", "BDT"),
 

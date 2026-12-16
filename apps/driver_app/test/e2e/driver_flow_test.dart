@@ -51,11 +51,13 @@ void main() {
     await tester.pump();
     expect(find.text('Via'), findsOneWidget);
 
-    // Posting needs a name for every stop.
+    // Stops are named from the map by themselves; posting needs a name for every stop.
+    final names = find.byType(TextField);
+    await waitFor(tester, find.text('Gulshan Road, Gulshan'));
+    await tester.enterText(names.at(1), '');
     await tapOn(tester, find.text('Post trip'));
     await tester.pump();
     expect(find.textContaining('Give every stop a name'), findsOneWidget);
-    final names = find.byType(TextField);
     await tester.enterText(names.at(0), 'Jatrabari');
     await tester.enterText(names.at(1), 'Chankharpul');
     await tester.enterText(names.at(2), 'Gulshan 1');
