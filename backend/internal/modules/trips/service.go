@@ -493,6 +493,9 @@ func (s *Service) Search(ctx context.Context, riderID uint64, in SearchInput) ([
 				continue
 			}
 			v.Match = m
+		} else if in.At != nil && !onTheRoadAround(&ts[i], *in.At) {
+			// No points yet: keep trips that are on the road around the wanted time.
+			continue
 		}
 		out = append(out, v)
 	}
@@ -508,6 +511,14 @@ func (s *Service) Search(ctx context.Context, riderID uint64, in SearchInput) ([
 		v.CorridorMeters = s.corridor()
 	}
 	return out, s.attachDrivers(ctx, out, riderID)
+}
+
+// onTheRoadAround reports whether the trip is under way within searchWindow of
+// at: from its departure to its (estimated) arrival, widened by the window.
+func onTheRoadAround(t *Trip, at time.Time) bool {
+	start := t.DepartureAt.Add(-searchWindow)
+	end := t.DepartureAt.Add(time.Duration(t.DurationSeconds)*time.Second + searchWindow)
+	return !at.Before(start) && !at.After(end)
 }
 
 func etaOf(v *TripView) time.Time {

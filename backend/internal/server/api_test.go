@@ -16,6 +16,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -660,4 +661,30 @@ func TestBidFloor(t *testing.T) {
 	r := signUp(t, "rider", "Rafi Rider")
 	trip := d.postTrip(time.Hour, 1)
 	r.fails(400, "half the estimate", "POST", fmt.Sprintf("/trips/%d/join", trip), bid(chankharpul, moghbazar, 100))
+}
+
+func TestTimeFilterWithoutPoints(t *testing.T) {
+	d := signUp(t, "driver", "Karim Driver")
+	r := signUp(t, "rider", "Rafi Rider")
+	soon := d.postTrip(10*time.Minute, 1)
+	tomorrow := d.postTrip(24*time.Hour, 1)
+	listed := func(at time.Time) map[int]bool {
+		got := map[int]bool{}
+		q := "?at=" + url.QueryEscape(at.UTC().Format(time.RFC3339))
+		for _, x := range r.ok("GET", "/trips/"+q, nil)["trips"].([]any) {
+			got[int(x.(map[string]any)["id"].(float64))] = true
+		}
+		return got
+	}
+	// Picking "tomorrow" with no pins must not list a trip leaving in 10 minutes.
+	got := listed(time.Now().Add(24 * time.Hour))
+	if got[soon] {
+		t.Fatal("trip leaving in 10 minutes listed for a time tomorrow")
+	}
+	if !got[tomorrow] {
+		t.Fatal("trip leaving tomorrow not listed for that time")
+	}
+	if got := listed(time.Now().Add(15 * time.Minute)); !got[soon] || got[tomorrow] {
+		t.Fatalf("time filter now: soon=%v tomorrow=%v", got[soon], got[tomorrow])
+	}
 }
