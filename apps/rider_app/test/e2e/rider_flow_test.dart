@@ -15,7 +15,12 @@ void main() {
     final driver = await tester.runAsync(() => ApiUser.register(role: 'driver', name: driverName));
     final tripId = (await tester.runAsync(() => driver!.postBriefTrip()))!;
 
-    final services = TazuServices.create(UserRole.rider, baseUrl: e2eApi, tokens: TokenStorage.memory());
+    final services = TazuServices.create(
+      UserRole.rider,
+      baseUrl: e2eApi,
+      tokens: TokenStorage.memory(),
+      location: FakeLocation(chankharpul),
+    );
     await tester.pumpWidget(RiderApp(services: services));
     await signUpThroughUi(tester, phone: newPhone(), name: 'Rafi Rider');
 
@@ -32,19 +37,19 @@ void main() {
     await waitForInList(tester, find.textContaining(driverName));
 
     // Clear the pickup: the search goes back to all trips, and the next tap sets the pickup again.
-    await tester.tap(find.byKey(const ValueKey('clear-pickup')));
+    await tapOn(tester, find.byKey(const ValueKey('clear-pickup')));
     await settle(tester);
     expect(find.text('Pickup: tap the map'), findsOneWidget);
     expect(find.textContaining('Upcoming trips'), findsOneWidget);
 
     // Undo brings it back (and the matching search).
-    await tester.tap(find.text('Undo'));
+    await tapOn(tester, find.text('Undo'));
     await waitFor(tester, find.textContaining('pass your pickup and dropoff'));
     expect(find.text('Pickup name'), findsOneWidget);
     await waitForInList(tester, find.textContaining(driverName));
 
     // Open the trip.
-    await tester.tap(find.textContaining(driverName).first);
+    await tapOn(tester, find.textContaining(driverName).first);
     await waitFor(tester, find.textContaining('Estimated fare'));
     expect(find.text('Your part of the trip'), findsOneWidget);
 
@@ -55,7 +60,7 @@ void main() {
     expect(find.textContaining('Estimated fare'), findsOneWidget);
 
     // Clearing the dropoff removes the old price at once, so no bid is sent on it.
-    await tester.tap(find.byKey(const ValueKey('clear-dropoff')));
+    await tapOn(tester, find.byKey(const ValueKey('clear-dropoff')));
     await settle(tester, const Duration(milliseconds: 300));
     expect(find.textContaining('Estimated fare'), findsNothing);
     expect(find.textContaining('Send bid'), findsNothing);
@@ -67,11 +72,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('name-dropoff')), 'Moghbazar');
 
     // Send the bid: back on My rides, waiting for the driver.
-    ScaffoldMessenger.of(tester.element(find.text('Your part of the trip'))).removeCurrentSnackBar();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.ensureVisible(find.textContaining('Send bid'));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.textContaining('Send bid'));
+    await tapOn(tester, find.textContaining('Send bid'));
     await waitFor(tester, find.text('Waiting for the driver'));
 
     // The driver accepts in their app: the rider sees it without refreshing.

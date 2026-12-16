@@ -34,6 +34,7 @@ String newPhone() => '019${(10000000 + _rand.nextInt(89999999))}';
 /// Lets real network calls run (flutter_test blocks HTTP by default), and serves
 /// blank map tiles locally so tests don't load OpenStreetMap.
 Future<void> allowRealNetwork(WidgetTester tester) async {
+  WidgetController.hitTestWarningShouldBeFatal = true; // a tap that misses is a failed step
   HttpOverrides.global = null;
   TazuMap.cacheTiles = false; // the disk cache needs a platform plugin
   final server = (await tester.runAsync(() => HttpServer.bind(InternetAddress.loopbackIPv4, 0)))!;
@@ -82,12 +83,13 @@ Offset mapOffsetOf(WidgetTester tester, GeoPoint p, {Finder? map}) {
 
 /// Taps the map at [p], first dragging the map (as a person would) if [p] is
 /// off screen. Waits out the double-tap window so the map reports a tap.
-Future<void> tapMapAt(WidgetTester tester, GeoPoint p, {Finder? map}) async {
+Future<void> tapMapAt(WidgetTester tester, GeoPoint p, {Finder? map, double top = 30}) async {
   final mapFinder = (map ?? find.byType(FlutterMap)).first;
   final box = tester.renderObject<RenderBox>(mapFinder);
-  final inner = Rect.fromLTRB(30, 30, box.size.width - 30, box.size.height - 30);
+  // [top] keeps clear of anything drawn over the top of the map.
+  final inner = Rect.fromLTRB(30, top, box.size.width - 30, box.size.height - 30);
   for (var i = 0; i < 30 && !inner.contains(mapOffsetOf(tester, p, map: mapFinder)); i++) {
-    final center = box.size.center(Offset.zero);
+    final center = inner.center;
     var delta = center - mapOffsetOf(tester, p, map: mapFinder);
     final max = box.size.shortestSide / 2 - 10;
     if (delta.distance > max) delta = delta / delta.distance * max;
@@ -207,4 +209,33 @@ Future<void> tearDownApp(WidgetTester tester, TazuServices services) async {
   await tester.runAsync(services.realtime.dispose);
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 30));
+}
+
+/// Scrolls [finder] into view, then taps it, like a person would.
+Future<void> tapOn(WidgetTester tester, Finder finder) async {
+  // Let any call still in flight finish, so the button is enabled again.
+  await settle(tester, const Duration(milliseconds: 600));
+  // A message from an earlier step may still cover the bottom of the screen.
+  ScaffoldMessenger.maybeOf(tester.element(finder.first))?.removeCurrentSnackBar();
+  await tester.ensureVisible(finder.first);
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(finder.first);
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// GPS that stays at one place (no location plugin in tests).
+class FakeLocation extends LocationService {
+  FakeLocation(this.at);
+
+  GeoPoint at;
+
+  @override
+  Future<void> ensurePermission() async {}
+
+  @override
+  Future<GeoPoint> current() async => at;
+
+  @override
+  Stream<({GeoPoint point, double heading})> watch({int distanceFilterMeters = 10}) =>
+      Stream.value((point: at, heading: 0.0));
 }

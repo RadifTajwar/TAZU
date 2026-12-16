@@ -215,22 +215,12 @@ func (s *Service) StartTrip(ctx context.Context, driverID, tripID uint64) (*Trip
 // CompleteTrip ends the trip. Riders still on board must be dropped off first;
 // accepted riders who were never picked up are cancelled, open bids rejected.
 func (s *Service) CompleteTrip(ctx context.Context, driverID, tripID uint64) (*TripView, error) {
-	var onBoard int64
-	s.db.WithContext(ctx).Model(&JoinRequest{}).Where("trip_id = ? AND status = ?", tripID, JoinPickedUp).Count(&onBoard)
-	if onBoard > 0 {
-		return nil, httpx.NewError(http.StatusConflict, fmt.Sprintf("drop off the %d rider(s) still on board first", onBoard))
-	}
 	return s.tripTransition(ctx, driverID, tripID, []string{TripStarted}, TripCompleted, "completed_at",
 		"Trip finished", "The driver has finished this trip.")
 }
 
 // CancelTrip cancels a trip nobody is riding yet; every open request is cancelled.
 func (s *Service) CancelTrip(ctx context.Context, driverID, tripID uint64) (*TripView, error) {
-	var onBoard int64
-	s.db.WithContext(ctx).Model(&JoinRequest{}).Where("trip_id = ? AND status = ?", tripID, JoinPickedUp).Count(&onBoard)
-	if onBoard > 0 {
-		return nil, httpx.NewError(http.StatusConflict, "you have riders on board; drop them off first")
-	}
 	return s.tripTransition(ctx, driverID, tripID, OpenTripStatuses, TripCancelled, "cancelled_at",
 		"Trip cancelled", "The driver cancelled this trip.")
 }
@@ -238,6 +228,24 @@ func (s *Service) CancelTrip(ctx context.Context, driverID, tripID uint64) (*Tri
 func (s *Service) tripTransition(ctx context.Context, driverID, tripID uint64, from []string, to, stampCol, title, body string) (*TripView, error) {
 	var closed []JoinRequest
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if to == TripCompleted || to == TripCancelled {
+			// Lock the trip so no rider is picked up between this check and the update
+			// (pick-up locks the trip row too).
+			var locked Trip
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND driver_id = ?", tripID, driverID).
+				First(&locked).Error; err != nil {
+				return errTripNotFound
+			}
+			var onBoard int64
+			if err := tx.Model(&JoinRequest{}).Where("trip_id = ? AND status = ?", tripID, JoinPickedUp).
+				Count(&onBoard).Error; err != nil {
+				return err
+			}
+			if onBoard > 0 {
+				return httpx.NewError(http.StatusConflict,
+					fmt.Sprintf("drop off the %d rider(s) still on board first", onBoard))
+			}
+		}
 		res := tx.Model(&Trip{}).Where("id = ? AND driver_id = ? AND status IN ?", tripID, driverID, from).
 			Updates(map[string]any{"status": to, stampCol: s.now()})
 		if res.Error != nil {

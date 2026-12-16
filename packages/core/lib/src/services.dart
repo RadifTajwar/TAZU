@@ -14,8 +14,8 @@ import 'realtime/realtime_client.dart';
 class TazuServices {
   TazuServices._(this.api, this.auth, this.trips, this.driver, this.realtime, this.push, this.location);
 
-  /// [baseUrl] and [tokens] are for tests: another API server, and a token store in memory.
-  factory TazuServices.create(UserRole role, {String? baseUrl, TokenStorage? tokens}) {
+  /// [baseUrl], [tokens] and [location] are for tests: another API server, a token store in memory, a fake GPS.
+  factory TazuServices.create(UserRole role, {String? baseUrl, TokenStorage? tokens, LocationService? location}) {
     tokens ??= TokenStorage(key: 'tazu.${role.name}.jwt');
     final api = ApiClient(tokens: tokens, baseUrl: baseUrl);
     return TazuServices._(
@@ -25,7 +25,7 @@ class TazuServices {
       DriverApi(api),
       RealtimeClient(url: baseUrl == null ? null : Env.wsUrlFor(baseUrl)),
       PushService(),
-      LocationService(),
+      location ?? LocationService(),
     );
   }
 

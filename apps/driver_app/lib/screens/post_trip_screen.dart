@@ -215,6 +215,7 @@ class _PostTripScreenState extends State<PostTripScreen> {
                 Positioned.fill(
                   child: TazuMap(
                     center: _center,
+                    zoom: 12, // most of the city: a trip usually crosses it
                     onTap: _onMapTap,
                     lines: [
                       if (_preview != null && _preview!.path.length > 1)
