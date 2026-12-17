@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_controller.dart';
 
-/// Phone number + OTP sign-in, shared by both apps.
+/// Phone number + OTP sign-in, shared by both apps. New numbers continue to
+/// [RegisterScreen] (see [SessionGate]).
 /// In development the backend accepts DEV_OTP_CODE (123456 by default).
 class PhoneLoginScreen extends StatefulWidget {
   const PhoneLoginScreen({super.key, required this.auth, required this.title});
@@ -22,6 +23,15 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   String? _error;
 
   Future<void> _submit() async {
+    final phone = _phone.text.trim();
+    final code = _code.text.trim();
+    // Checked here, so people see a plain sentence instead of the server's wording.
+    final problem = phone.replaceAll(RegExp(r'[^0-9]'), '').length < 10
+        ? 'Enter your phone number, like 01712345678.'
+        : _codeSent && !RegExp(r'^\d{6}$').hasMatch(code)
+        ? 'Enter the 6-digit code we sent to $phone.'
+        : null;
+    if (problem != null) return setState(() => _error = problem);
     setState(() {
       _busy = true;
       _error = null;
@@ -60,7 +70,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
               const Spacer(),
               Text(widget.title, style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-              Text(_codeSent ? 'Enter the 6-digit code we sent you.' : 'Sign in with your phone number.'),
+              Text(_codeSent ? 'Enter the 6-digit code we sent you.' : 'Sign in or sign up with your phone number.'),
               const SizedBox(height: 32),
               TextField(
                 controller: _phone,
@@ -72,6 +82,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: _code,
+                  autofocus: true, // ready to type as soon as the code is sent
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   decoration: const InputDecoration(labelText: 'Code', prefixIcon: Icon(Icons.lock)),

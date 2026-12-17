@@ -27,8 +27,22 @@ type Config struct {
 	DevOTPCode string
 	OTPTTL     time.Duration
 
-	MatchRadiusKm   float64
-	MatchMaxDrivers int
+	// FarePerKm is the suggested price per km of the rider's segment, in whole currency units (22 BDT).
+	FarePerKm int64
+	// RouteMaxDetourKm is how far a rider's pickup or dropoff may be from the driver's route:
+	// 0.5 km each side makes the 1 km wide corridor riders can tap in.
+	RouteMaxDetourKm float64
+	// AvgSpeedKmh estimates travel time when no road provider gives one.
+	AvgSpeedKmh float64
+
+	// Road routing: "google", "osrm", "straight", or empty to pick from the keys below.
+	RoutingProvider    string
+	GoogleRoutesAPIKey string
+	OSRMURL            string
+
+	// Place names for map taps (reverse geocoding). "off" turns them off.
+	NominatimURL    string
+	GeocodeLanguage string
 
 	Currency string
 
@@ -57,8 +71,15 @@ func Load() Config {
 		DevOTPCode: get("DEV_OTP_CODE", ""),
 		OTPTTL:     getDuration("OTP_TTL", 5*time.Minute),
 
-		MatchRadiusKm:   getFloat("MATCH_RADIUS_KM", 3),
-		MatchMaxDrivers: getInt("MATCH_MAX_DRIVERS", 5),
+		FarePerKm:        int64(getInt("FARE_PER_KM", 22)),
+		RouteMaxDetourKm: getFloat("ROUTE_MAX_DETOUR_KM", 0.5),
+		AvgSpeedKmh:      getFloat("AVG_SPEED_KMH", 20),
+
+		RoutingProvider:    get("ROUTING_PROVIDER", ""),
+		GoogleRoutesAPIKey: get("GOOGLE_ROUTES_API_KEY", ""),
+		OSRMURL:            get("OSRM_URL", PublicOSRM),
+		NominatimURL:       get("NOMINATIM_URL", "https://nominatim.openstreetmap.org"),
+		GeocodeLanguage:    get("GEOCODE_LANGUAGE", "en"),
 
 		Currency: get("CURRENCY", "BDT"),
 
@@ -103,3 +124,8 @@ func getDuration(key string, def time.Duration) time.Duration {
 	}
 	return def
 }
+
+// PublicOSRM is the free OSRM demo server (OpenStreetMap data, car profile).
+// Fine for development; its usage policy allows light use only, so run your
+// own OSRM (scripts/osrm-bangladesh.sh) before real traffic.
+const PublicOSRM = "https://router.project-osrm.org"

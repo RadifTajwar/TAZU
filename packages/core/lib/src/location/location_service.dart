@@ -33,7 +33,12 @@ class LocationService {
   }
 
   /// Position updates every [distanceFilterMeters] of movement, with heading.
-  Stream<({GeoPoint point, double heading})> watch({int distanceFilterMeters = 10}) => Geolocator.getPositionStream(
-    locationSettings: LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: distanceFilterMeters),
-  ).map((p) => (point: GeoPoint(p.latitude, p.longitude), heading: p.heading));
+  /// Asks for location permission first, so a driver who never granted it is asked
+  /// when their trip starts (instead of riders silently getting no live location).
+  Stream<({GeoPoint point, double heading})> watch({int distanceFilterMeters = 10}) async* {
+    await ensurePermission();
+    yield* Geolocator.getPositionStream(
+      locationSettings: LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: distanceFilterMeters),
+    ).map((p) => (point: GeoPoint(p.latitude, p.longitude), heading: p.heading));
+  }
 }

@@ -5,19 +5,22 @@ class TokenStorage {
   TokenStorage({FlutterSecureStorage? storage, this.key = 'tazu.jwt'})
     : _storage = storage ?? const FlutterSecureStorage();
 
-  final FlutterSecureStorage _storage;
+  /// Keeps the token in memory only (tests).
+  TokenStorage.memory({this.key = 'tazu.jwt'}) : _storage = null;
+
+  final FlutterSecureStorage? _storage;
   final String key;
   String? _cached;
 
-  Future<String?> read() async => _cached ??= await _storage.read(key: key);
+  Future<String?> read() async => _cached ??= await _storage?.read(key: key);
 
   Future<void> write(String token) async {
     _cached = token;
-    await _storage.write(key: key, value: token);
+    await _storage?.write(key: key, value: token);
   }
 
   Future<void> clear() async {
     _cached = null;
-    await _storage.delete(key: key);
+    await _storage?.delete(key: key);
   }
 }

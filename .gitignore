@@ -23,3 +23,6 @@ pubspec_overrides.yaml
 # OS
 .DS_Store
 **/ios/Flutter/Secrets.xcconfig
+
+# OSRM road-routing data (scripts/osrm-bangladesh.sh)
+/data/

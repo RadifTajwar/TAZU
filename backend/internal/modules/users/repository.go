@@ -5,7 +5,8 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+
+	"tazu/backend/internal/modules/auth"
 )
 
 var ErrNotFound = errors.New("user not found")
@@ -23,20 +24,43 @@ func (r *Repository) ByID(ctx context.Context, id uint64) (*User, error) {
 	return &u, err
 }
 
-// FindOrCreate returns the account for phone+role, creating it on first login.
-func (r *Repository) FindOrCreate(ctx context.Context, phone, role string) (*User, error) {
-	u := User{Phone: phone, Role: role}
+// FindRegistered satisfies auth.UserStore: the id of a registered account, or 0.
+func (r *Repository) FindRegistered(ctx context.Context, phone, role string) (uint64, error) {
+	var u User
+	err := r.db.WithContext(ctx).Where("phone = ? AND role = ?", phone, role).First(&u).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	if err != nil || !u.Registered() {
+		return 0, err
+	}
+	return u.ID, nil
+}
+
+// Register satisfies auth.UserStore: it creates the account (or completes one
+// left half-made by the old auto-sign-up) and, for drivers, the vehicle profile.
+func (r *Repository) Register(ctx context.Context, in auth.Registration) (uint64, error) {
+	var id uint64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where(User{Phone: phone, Role: role}).FirstOrCreate(&u).Error; err != nil {
+		u := User{Phone: in.Phone, Role: in.Role}
+		if err := tx.Where(User{Phone: in.Phone, Role: in.Role}).FirstOrCreate(&u).Error; err != nil {
 			return err
 		}
-		if role == RoleDriver {
-			p := DriverProfile{UserID: u.ID, VehicleType: "bike", Rating: 5}
-			return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&p).Error
+		if u.Registered() {
+			return auth.ErrAlreadyRegistered
 		}
-		return nil
+		if err := tx.Model(&u).Update("name", in.Name).Error; err != nil {
+			return err
+		}
+		id = u.ID
+		if in.Role != RoleDriver {
+			return nil
+		}
+		p := DriverProfile{UserID: u.ID, VehicleType: in.VehicleType, VehicleModel: in.VehicleModel,
+			VehiclePlate: in.VehiclePlate, Rating: 5}
+		return tx.Save(&p).Error
 	})
-	return &u, err
+	return id, err
 }
 
 func (r *Repository) UpdateProfile(ctx context.Context, id uint64, name string) error {
@@ -56,18 +80,45 @@ func (r *Repository) DriverProfile(ctx context.Context, userID uint64) (*DriverP
 	return &p, err
 }
 
-func (r *Repository) UpdateVehicle(ctx context.Context, userID uint64, vehicleType, plate string) error {
+func (r *Repository) UpdateVehicle(ctx context.Context, userID uint64, vehicleType, model, plate string) error {
 	return r.db.WithContext(ctx).Model(&DriverProfile{}).Where("user_id = ?", userID).
-		Updates(map[string]any{"vehicle_type": vehicleType, "vehicle_plate": plate}).Error
+		Updates(map[string]any{"vehicle_type": vehicleType, "vehicle_model": model, "vehicle_plate": plate}).Error
 }
 
-// FindOrCreateID satisfies auth.UserStore.
-func (r *Repository) FindOrCreateID(ctx context.Context, phone, role string) (uint64, error) {
-	u, err := r.FindOrCreate(ctx, phone, role)
-	if err != nil {
-		return 0, err
+// People returns the public view of each user in ids, with vehicle details for drivers.
+// Phones are left out; callers add them when the two sides are riding together.
+func (r *Repository) People(ctx context.Context, ids []uint64) (map[uint64]*Person, error) {
+	out := make(map[uint64]*Person, len(ids))
+	if len(ids) == 0 {
+		return out, nil
 	}
-	return u.ID, nil
+	var us []User
+	if err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&us).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range us {
+		out[u.ID] = &Person{ID: u.ID, Name: u.Name}
+	}
+	var ps []DriverProfile
+	if err := r.db.WithContext(ctx).Where("user_id IN ?", ids).Find(&ps).Error; err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		if person := out[p.UserID]; person != nil {
+			person.VehicleType, person.VehicleModel, person.VehiclePlate, person.Rating =
+				p.VehicleType, p.VehicleModel, p.VehiclePlate, p.Rating
+		}
+	}
+	return out, nil
+}
+
+// Phone returns a user's phone number.
+func (r *Repository) Phone(ctx context.Context, id uint64) (string, error) {
+	u, err := r.ByID(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return u.Phone, nil
 }
 
 // FCMToken returns the user's push token, or "" if none is registered.

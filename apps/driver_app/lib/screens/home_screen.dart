@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
-import '../widgets/offer_card.dart';
-import '../widgets/trip_panel.dart';
+import '../widgets/trip_card.dart';
+import 'post_trip_screen.dart';
+import 'trip_screen.dart';
 
-/// Online/offline toggle, incoming ride offers and the current trip.
+/// The driver's trips: upcoming and running ones, and past ones. Post a new one from here.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.services});
 
@@ -19,105 +20,52 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   TazuServices get s => widget.services;
 
-  GeoPoint _position = kDefaultMapCenter;
-  bool _online = false;
-  bool _busy = false;
-  Ride? _trip;
-  final _offers = <int, Ride>{};
-  StreamSubscription<({GeoPoint point, double heading})>? _gps;
+  List<Trip>? _upcoming;
+  List<Trip>? _past;
+  String? _error;
   final _subs = <StreamSubscription<RealtimeEvent>>[];
 
   @override
   void initState() {
     super.initState();
-    _subs
-      ..add(
-        s.realtime.on('ride.offer').listen((e) {
-          final ride = Ride.fromJson(e.data['ride'] as Map<String, dynamic>);
-          if (_online && _trip == null) setState(() => _offers[ride.id] = ride);
-        }),
-      )
-      ..add(
-        s.realtime.on('ride.offer_closed').listen((e) {
-          setState(() => _offers.remove(e.data['ride_id']));
-        }),
-      )
-      ..add(s.realtime.on('ride.updated').listen((e) => _setTrip(Ride.fromJson(e.data))));
-    s.location
-        .current()
-        .then((p) {
-          if (mounted) setState(() => _position = p);
-        })
-        .catchError((Object _) {});
-    s.rides
-        .active()
-        .then((r) {
-          if (r != null) _setTrip(r);
-        })
-        .catchError((Object _) {});
-  }
-
-  void _setTrip(Ride ride) {
-    if (!mounted) return;
-    setState(() {
-      _trip = ride.status.isActive ? ride : null;
-      if (_trip != null) _offers.clear();
-    });
-  }
-
-  Future<void> _toggleOnline(bool online) async {
-    setState(() => _busy = true);
-    try {
-      if (online) {
-        final here = await s.location.current();
-        await s.driver.goOnline(here);
-        _position = here;
-        _startStreaming();
-      } else {
-        await s.driver.goOffline();
-        await _gps?.cancel();
-        _gps = null;
-        _offers.clear();
-      }
-      setState(() => _online = online);
-    } catch (e) {
-      _toast(e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    _load();
+    // New bids and seat changes update the badges.
+    for (final type in ['join.created', 'join.updated', 'trip.updated']) {
+      _subs.add(s.realtime.on(type).listen((_) => _load()));
     }
   }
 
-  /// Streams GPS to the backend over WebSocket (HTTP fallback when disconnected).
-  /// TODO: keep streaming in the background with a foreground service (Android)
-  /// and background location mode (iOS) while on a trip.
-  void _startStreaming() {
-    _gps?.cancel();
-    _gps = s.location.watch().listen((fix) {
-      setState(() => _position = fix.point);
-      if (s.realtime.isConnected) {
-        s.realtime.sendLocation(fix.point, heading: fix.heading);
-      } else {
-        s.driver.updateLocation(fix.point, heading: fix.heading).catchError((Object _) {});
-      }
-    });
-  }
-
-  Future<void> _accept(Ride offer) async {
+  Future<void> _load() async {
     try {
-      _setTrip(await s.rides.accept(offer.id));
+      final results = await Future.wait([s.trips.mine(), s.trips.mine(past: true)]);
+      if (!mounted) return;
+      setState(() {
+        _upcoming = results[0];
+        _past = results[1];
+        _error = null;
+      });
     } on ApiException catch (e) {
-      setState(() => _offers.remove(offer.id));
-      _toast(e.message);
+      if (mounted) setState(() => _error = e.message);
     }
   }
 
-  void _toast(String msg) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  Future<void> _open(Trip trip) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TripScreen(services: s, tripId: trip.id),
+      ),
+    );
+    _load();
+  }
+
+  Future<void> _post() async {
+    final trip = await Navigator.of(context).push<Trip>(MaterialPageRoute(builder: (_) => PostTripScreen(services: s)));
+    await _load();
+    if (trip != null && mounted) _open(trip);
   }
 
   @override
   void dispose() {
-    _gps?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }
@@ -126,64 +74,73 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final trip = _trip;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_online ? 'Online' : 'Offline'),
-        actions: [
-          Switch(value: _online, onChanged: _busy || trip != null ? null : _toggleOnline),
-          IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: _online ? null : s.auth.signOut),
-        ],
-      ),
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: TazuMap(
-              center: _position,
-              pins: [
-                if (trip != null) ...[
-                  MapPin('pickup', trip.pickup, PinKind.pickup, title: 'Pickup'),
-                  MapPin('dropoff', trip.dropoff, PinKind.dropoff, title: 'Dropoff'),
-                ],
-              ],
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (trip != null)
-                      TripPanel(trip: trip, rides: s.rides, onChanged: _setTrip, onError: _toast)
-                    else if (!_online)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('Go online to start receiving ride requests.'),
-                        ),
-                      )
-                    else if (_offers.isEmpty)
-                      const Card(
-                        child: Padding(padding: EdgeInsets.all(16), child: Text('Waiting for ride requests nearby…')),
-                      )
-                    else
-                      for (final offer in _offers.values)
-                        OfferCard(
-                          ride: offer,
-                          onAccept: () => _accept(offer),
-                          onDecline: () => setState(() => _offers.remove(offer.id)),
-                        ),
-                  ],
+    final user = s.auth.user;
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('My trips'),
+              if (user != null)
+                Text(
+                  [user.name, user.vehicle?.label ?? ''].where((x) => x.isNotEmpty).join(' · '),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-              ),
-            ),
+            ],
           ),
-        ],
+          actions: [IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: s.auth.signOut)],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Upcoming'),
+              Tab(text: 'Past'),
+            ],
+          ),
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _post,
+          icon: const Icon(Icons.add_road),
+          label: const Text('Post a trip'),
+        ),
+        body: TabBarView(
+          children: [
+            _list(
+              _upcoming,
+              'No trips yet. Post where you are going and when, and riders on the way can bid to join you.',
+            ),
+            _list(_past, 'Finished and cancelled trips show up here.'),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _list(List<Trip>? trips, String empty) {
+    if (_error != null && trips == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!),
+            TextButton(onPressed: _load, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (trips == null) return const Center(child: CircularProgressIndicator());
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: trips.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.all(32),
+              children: [Text(empty, textAlign: TextAlign.center)],
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+              itemCount: trips.length,
+              itemBuilder: (_, i) => TripCard(trip: trips[i], onTap: () => _open(trips[i])),
+            ),
     );
   }
 }

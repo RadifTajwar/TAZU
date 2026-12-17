@@ -1,13 +1,17 @@
 # TAZU
 
-A ride-hailing platform: riders request rides, nearby drivers get the offer in real time, the first to accept takes the trip.
+Shared rides along a driver's own route. Riders don't request rides here: **drivers post where they are going and when**, and riders on the way bid to join part of the trip.
+
+> A driver sets *Jatrabari → Gulshan 1, Friday 9 AM* on the map and the route is drawn on the roads. A rider searches for trips going their way, sees each driver's road route, opens one and taps a pickup and dropoff **inside the 1 km wide corridor** around the route (500 m either side), so the driver can pick them up on the way. They see the estimate (**22 BDT per road km**) and send a bid; several riders can bid and the driver chooses whom to accept. Bidding closes when the driver starts the trip.
+
+Both riders and drivers register with their phone number (drivers also register their vehicle).
 
 This repository is a monorepo with:
 
 - **Two Flutter apps**, `rider_app` and `driver_app`, built on one shared package, `tazu_core`.
 - **A Go backend**, built as a modular monolith (one binary, clear module boundaries), backed by MySQL and Redis.
 
-It is a working skeleton: the full ride loop (log in, go online, request, offer, accept, start, complete, cash payment) runs end to end, and everything past that is marked with `TODO`.
+The full loop runs end to end: register, post a trip, find it, bid, accept, start, pick up, drop off, cash payment. Everything past that is marked with `TODO`.
 
 ## Layout
 
@@ -17,30 +21,48 @@ TAZU/
 ├── docker-compose.yml      MySQL 8.4 + Redis 7 for local dev (and the API, optionally)
 ├── .env.example            Ports and credentials for docker-compose
 ├── apps/
-│   ├── rider_app/          Pick dropoff on the map, see fare, request, track driver
-│   └── driver_app/         Go online, stream GPS, accept offers, start and complete trips
+│   ├── rider_app/          Find trips going your way, pick pickup/dropoff, see the fare, bid, follow the driver
+│   └── driver_app/         Post a trip (route + time), accept or reject bids, start, pick up, drop off
 ├── packages/
-│   └── core/               tazu_core: models, API client, auth, WebSocket client,
-│                           push (FCM), location, map widget, theme, login screen
+│   └── core/               tazu_core: models, API client, auth + registration, WebSocket client,
+│                           push (FCM), location, map widget, theme, login and sign-up screens
 └── backend/
     ├── cmd/api/            The API server
-    ├── cmd/simdriver/      Dev tool: a fake driver that goes online and can auto-accept
+    ├── cmd/simdriver/      Dev tool: a fake driver that posts a trip and can accept and drive it
     ├── migrations/         SQL migrations (embedded, applied on start)
     └── internal/
         ├── config/         Env-based config
         ├── server/         Router: wires all modules together
         ├── platform/       Shared infrastructure: database, cache (Redis), realtime (WebSocket hub), httpx, geo
         └── modules/
-            ├── auth/           Phone + OTP login, JWT, middleware
+            ├── auth/           Phone + OTP sign-in, registration, JWT, middleware
             ├── users/          Rider/driver accounts, driver vehicle profile, push token
-            ├── rides/          Ride lifecycle and state machine
-            ├── matching/       Nearest free drivers via Redis GEOSEARCH
-            ├── location/       Live driver position and availability in Redis
-            ├── payments/       Fare estimate, cash payment records
+            ├── trips/          Driver trips, route matching, rider bids (join requests), their lifecycles
+            ├── location/       Live driver position in Redis, forwarded to riders on the trip
+            ├── payments/       Fare estimate (per km), cash payment records
             └── notifications/  Push notifications (logs in dev, FCM placeholder)
 ```
 
-Module dependencies only point one way: `rides → matching → location`, and `rides → payments / notifications`. Modules never import `server`. If a module ever needs to become its own service, its boundary is already there.
+Module dependencies only point one way: `trips → payments / notifications / users`. `location` reaches `trips` only through a callback wired in `server`. Modules never import `server`. If a module ever needs to become its own service, its boundary is already there.
+
+## How shared rides work
+
+**Trip** (posted by a driver): an ordered route (start, any via stops, end), a departure time and seats (bikes carry one rider, cars 1 to 4).
+`scheduled → started → completed`, or `cancelled`.
+
+**Join request** (a rider's bid on a trip): pickup and dropoff, pickup time, the estimate and the bid.
+`pending → accepted → picked_up → dropped_off`. A pending bid can also end `rejected` (driver), `withdrawn` (rider) or `cancelled` (trip cancelled). An accepted rider can withdraw, or the driver can remove them before pickup.
+
+Rules the backend enforces:
+
+- **On the way (the corridor)**: pickup and dropoff must each be within `ROUTE_MAX_DETOUR_KM` (0.5 km) of the driver's road route, i.e. inside a 1 km wide corridor, and the pickup must come before the dropoff in the driver's direction. Trips carry `corridor_meters`; the apps shade the corridor and the rider app refuses taps outside it.
+- **Road routes**: when the driver posts, the backend asks the routing provider (see "Road routes" below) for the road path through the stops, its road distance and travel time. Riders are matched against that road path.
+- **Fare estimate**: `FARE_PER_KM` (22 BDT) × the rider's **road distance** from pickup to dropoff, rounded up to a whole taka. Search results show an estimate along the driver's path (`~121 BDT` in the app); opening a trip quotes the exact road distance, and that is what the bid is checked against. The estimate is the suggested bid; the rider can bid more or less.
+- **Pickup ETA**: departure time + distance along the road path to the pickup, at the trip's own road speed (or `AVG_SPEED_KMH` without a provider). It's the default pickup time.
+- **Seats**: accepted and on-board riders hold a seat; a seat frees up when a rider is dropped off. When the last seat is taken the other pending bids are rejected. When a rider's bid is accepted, their pending bids on other trips are withdrawn, and they can't bid again until that ride ends.
+- **Privacy**: phone numbers are only shown to the other side once a bid is accepted.
+- **Payment**: cash, at the accepted bid, recorded when the rider is dropped off.
+- Without a routing provider everything still works with straight lines between stops.
 
 ## Prerequisites
 
@@ -64,7 +86,7 @@ curl localhost:8080/healthz             # {"mysql":"ok","redis":"ok","status":"o
 
 Or run the API in Docker too: `docker compose --profile backend up -d --build` (needs `backend/.env`).
 
-In development `DEV_OTP_CODE=123456` is accepted for every phone number and SMS messages are only logged.
+In development `DEV_OTP_CODE=123456` is accepted for every phone number and SMS messages are only logged. A new number is asked to register (name, plus vehicle for drivers) right after the code.
 
 ### 2. Apps
 
@@ -81,16 +103,20 @@ flutter run --dart-define=API_BASE_URL=http://localhost:8080        # iOS simula
 flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8080     # real phone on your Wi-Fi
 ```
 
-### 3. Try a ride without two phones
+### 3. Try it without two phones
 
-Start a fake driver near the default map center (Dhaka), then request a bike ride from the rider app:
+Start a fake driver, then find its trip in the rider app:
 
 ```bash
 cd backend
-go run ./cmd/simdriver -phone 01700000001 -lat 23.8103 -lng 90.4125 -accept
+go run ./cmd/simdriver -accept -drive
 ```
 
-It logs in, goes online, streams location over WebSocket, and accepts, starts and completes the first ride it is offered. Use your rider's pickup point for `-lat`/`-lng`, within `MATCH_RADIUS_KM` (3 km).
+It registers (first run) and signs in as a bike driver, posts **Jatrabari → Chankharpul → Gulshan 1** leaving in 30 minutes (`-depart 2h` to change), and prints every event. In the rider app set pickup at Chankharpul and dropoff near Moghbazar (inside the corridor), open the trip and send a bid. With `-accept` it accepts every bid; with `-drive` it then starts the trip, picks you up and drops you off.
+
+### Tests
+
+Unit tests run with `melos run test` and `cd backend && go test ./...`. The backend API tests and the apps' end-to-end tests need MySQL, Redis and a running API: see [TESTING.md](TESTING.md), which also has the full test plan.
 
 ### Workspace scripts
 
@@ -101,15 +127,28 @@ melos run format      # dart format (120 columns)
 cd backend && make test vet
 ```
 
-## Maps (Google Maps)
+## Road routes (OSRM, free)
 
-The map is `TazuMap` in `tazu_core`, the only place that imports `google_maps_flutter`, so switching to Mapbox later only touches that file.
+Routes, distances and times come from [OSRM](https://project-osrm.org) on OpenStreetMap data. No account or card is needed. The backend picks a provider from `backend/.env`:
 
-1. Create an API key in Google Cloud with **Maps SDK for Android** and **Maps SDK for iOS** enabled.
-2. Android: add `MAPS_API_KEY=your-key` to `apps/<app>/android/local.properties` (git-ignored), or export `MAPS_API_KEY`.
-3. iOS: create `apps/<app>/ios/Flutter/Secrets.xcconfig` (git-ignored) containing `MAPS_API_KEY=your-key`.
+| Setting | Provider | Notes |
+| --- | --- | --- |
+| `OSRM_URL` empty (default) | Public OSRM demo server, `router.project-osrm.org` | Works out of the box. Fine for development, but its usage policy allows light use only, and it has no motorbike profile (car routing is used for bikes, which matches Dhaka roads well enough). |
+| `OSRM_URL=http://localhost:5000` | Your own OSRM with the Bangladesh map | Build it once with `./scripts/osrm-bangladesh.sh` (downloads the Bangladesh extract from Geofabrik, needs Docker and ~6 GB free RAM, 10 to 20 minutes), then `docker compose --profile osrm up -d`. Use this before real traffic. |
+| `GOOGLE_ROUTES_API_KEY` | Google Routes API (optional, paid) | Used instead of OSRM when set. Bikes get two-wheeler routing. Needs a Google Cloud billing account. |
+| `ROUTING_PROVIDER=straight` | Straight lines | No network calls; distances and fares use straight lines between points. |
 
-Without a key the apps still run; the map area is just blank.
+Road answers are cached in Redis for 7 days. If the provider fails, the backend falls back to straight lines rather than blocking the trip, and logs a warning.
+
+## Maps (OpenStreetMap, free)
+
+The map is `TazuMap` in `tazu_core`, the only place that imports a map library ([flutter_map](https://pub.dev/packages/flutter_map)), so a later switch to Mapbox or Google Maps only touches that file. It draws OpenStreetMap tiles and needs **no API key** and no native setup.
+
+The default tiles come from the public `tile.openstreetmap.org` server, which is fine for development but has a [fair-use policy](https://operations.osmfoundation.org/policies/tiles/) and requires the "© OpenStreetMap contributors" credit shown on the map. Before release, point `TazuMap.tileUrl` (set it in each app's `main.dart`) at a tile provider with a production plan (for example MapTiler, Stadia Maps or Thunderforest, which have free tiers) or a self-hosted tile server.
+
+## Place names (Nominatim, free)
+
+When a rider or driver taps the map, the name field fills in by itself ("Moghbazar Road, Moghbazar") unless they typed their own. The backend asks OpenStreetMap's [Nominatim](https://nominatim.org) (`GET /api/v1/places/reverse?lat=&lng=`), keeps answers in Redis for 30 days and sends at most one request a second, as the public server's policy asks. Set `NOMINATIM_URL` to your own Nominatim before real traffic, `GEOCODE_LANGUAGE=bn` for Bangla names, or `NOMINATIM_URL=off` to turn names off.
 
 ## Push notifications (FCM)
 
@@ -125,26 +164,31 @@ All routes are under `/api/v1` and take/return JSON. Authenticated routes need `
 | Method | Path | Who | What |
 | --- | --- | --- | --- |
 | POST | `/auth/otp/request` | anyone | `{phone, role}` sends a code. `role` is `rider` or `driver` |
-| POST | `/auth/otp/verify` | anyone | `{phone, role, code}` returns `{token, user_id, role}` |
-| GET | `/users/me` | any | Profile (plus vehicle for drivers) |
+| POST | `/auth/otp/verify` | anyone | `{phone, role, code}`. Registered: `{registered: true, token, user_id, role}`. New number: `{registered: false, registration_token}` (valid 30 min) |
+| POST | `/auth/register` | anyone | `{registration_token, name}` plus, for drivers, `vehicle_type (bike\|car), vehicle_model, vehicle_plate`. Returns `{token, user_id, role}` |
+| GET | `/users/me` | any | `{user, driver?}` (driver = vehicle profile) |
 | PATCH | `/users/me` | any | `{name}` |
 | PUT | `/users/me/fcm-token` | any | `{token}` push target for this device |
-| PUT | `/users/me/vehicle` | driver | `{vehicle_type: bike\|car, vehicle_plate}` |
-| POST | `/drivers/me/online` | driver | `{lat, lng}` joins the matching pool |
-| POST | `/drivers/me/offline` | driver | Leaves the pool |
+| PUT | `/users/me/vehicle` | driver | `{vehicle_type, vehicle_model, vehicle_plate}` |
 | POST | `/drivers/me/location` | driver | `{lat, lng, heading}` HTTP fallback for the WebSocket |
-| POST | `/rides/estimate` | rider | `{vehicle_type, pickup:{lat,lng}, dropoff:{lat,lng}}` returns distance and fare |
-| POST | `/rides/` | rider | Same body plus addresses: creates the ride and offers it to nearby drivers |
-| GET | `/rides/active` | any | Current unfinished ride, or `null` |
-| GET | `/rides/` | any | Ride history (`?limit=20`) |
-| GET | `/rides/{id}` | any | One ride you are part of |
-| POST | `/rides/{id}/accept` | driver | First driver to accept wins (others get `409`) |
-| POST | `/rides/{id}/start` | driver | Rider picked up |
-| POST | `/rides/{id}/complete` | driver | Ends the trip and records a cash payment |
-| POST | `/rides/{id}/cancel` | any | `{reason}` rider before the trip starts, driver after accepting |
-| GET | `/payments/rides/{id}` | any | Payment for a ride you are part of |
+| POST | `/trips/route-preview` | driver | `{stops}` returns the road route `{route_polyline, distance_meters, duration_seconds, road_route}` before posting |
+| POST | `/trips/` | driver | `{stops: [{lat, lng, address}], departure_at, seats, note}`: stops are start, via..., end. The trip gets its road path (`route_polyline`, encoded polyline), road `distance_meters` and `duration_seconds` |
+| GET | `/trips/mine` | driver | Upcoming and running trips with `pending_count`; `?past=true` for finished ones |
+| GET | `/trips/{id}/requests` | driver | Every bid on the trip, with the rider |
+| POST | `/trips/{id}/start`, `/complete`, `/cancel` | driver | Trip lifecycle |
+| GET | `/trips/` | rider | Open trips with free seats. Add `pickup_lat, pickup_lng, dropoff_lat, dropoff_lng` to get only trips going your way, each with `match` (distance, pickup ETA, estimate). Optional `at` (RFC 3339) keeps trips passing within 2 h of it |
+| GET | `/trips/{id}` | any | One trip (riders: open ones or ones they bid on; drivers: their own) |
+| POST | `/trips/{id}/quote` | rider | `{pickup, dropoff}` returns the `match` with the road distance (`road_distance: true`) and the rider's road path, without bidding |
+| POST | `/trips/{id}/join` | rider | `{pickup, pickup_address, dropoff, dropoff_address, pickup_at?, bid_amount?, message}` sends a bid (defaults: the ETA and the estimate) |
+| GET | `/trips/{id}/driver-location` | rider | Driver's last position, once your bid is accepted |
+| GET | `/joins/mine` | rider | Your bids with their trips and drivers |
+| GET | `/joins/{id}` | any | One bid you are part of |
+| POST | `/joins/{id}/withdraw` | rider | Withdraw a pending bid or cancel an accepted ride |
+| POST | `/joins/{id}/accept`, `/reject` | driver | Answer a bid |
+| POST | `/joins/{id}/pickup`, `/dropoff`, `/drop` | driver | Rider on board; rider dropped off (records the cash payment); or remove an accepted rider before pickup |
+| GET | `/payments/joins/{id}` | any | Payment for a ride you are part of |
 
-Money is always an integer in minor units (`8000` = 80.00 BDT).
+Money is always an integer in minor units (`12100` = 121 BDT). Fares and bids are whole taka.
 
 ### Real-time (WebSocket)
 
@@ -152,29 +196,29 @@ Connect to `ws://host:8080/ws?token=<jwt>`. Every message is `{"type": "...", "d
 
 | Direction | Type | When |
 | --- | --- | --- |
-| server → driver | `ride.offer` | A ride was requested nearby: `{ride, distance_to_pickup_km}` |
-| server → driver | `ride.offer_closed` | Another driver took it: `{ride_id}` |
-| server → both | `ride.updated` | Any status change: the full ride |
-| server → rider | `driver.location` | Your driver moved: `{ride_id, driver_id, lat, lng, heading}` |
-| driver → server | `driver.location` | `{lat, lng, heading}` every few seconds while online |
+| server → driver | `join.created` | A rider sent a bid: the request with `rider` |
+| server → both | `join.updated` | A bid changed status (driver gets it with `rider`, rider with `trip`) |
+| server → both | `trip.updated` | A trip started, finished, was cancelled, or its seats changed |
+| server → rider | `driver.location` | Your driver moved: `{trip_id, driver_id, lat, lng, heading}` (accepted and on-board riders, while the trip runs) |
+| driver → server | `driver.location` | `{lat, lng, heading}` every few seconds while a trip runs |
 
 ### Redis keys
 
 | Key | Type | Holds |
 | --- | --- | --- |
-| `drivers:geo:<bike\|car>` | GEO | Online drivers' positions, searched with `GEOSEARCH` |
-| `driver:<id>` | hash | Status (`online`/`busy`), vehicle, position, active ride. Expires 2 min after the last update, so drivers whose app died drop out |
-| `ride:<id>:offers` | set | Drivers who were offered the ride |
+| `driver:<id>` | hash | Last position (`lat`, `lng`, `heading`, `at`). Expires 2 min after the last update |
 | `otp:<role>:<phone>` | string | Pending login code (5 min) |
+| `route:<provider>:<vehicle>:<points>` | string | Cached road route (7 days) |
 
 ## Where to go next
 
-The skeleton leaves these as `TODO`s, roughly in order of need:
+Roughly in order of need:
 
-- Auto-cancel requests nobody accepts, and widen the search radius.
-- Address search and reverse geocoding (Places API), and road distance/ETA (Directions API) instead of straight-line distance.
+- Address search and reverse geocoding (for example Nominatim or Photon on OpenStreetMap data), so stops get names without typing.
+- Counter-offers (the driver proposes a price back) and ratings.
+- Reminders before departure, and auto-closing trips nobody started.
 - Background location for drivers during trips (Android foreground service, iOS background mode).
-- A real SMS gateway for OTPs, FCM sending, and driver onboarding/verification.
-- Ratings, ride history screens, promo codes, and card/wallet payments.
+- A real SMS gateway for OTPs, FCM sending, and driver document checks (licence, registration).
+- bKash / Nagad payments, promo codes.
 - Redis pub/sub in `realtime.Hub` before running more than one API instance.
 - State management in the apps (Riverpod or Bloc) once screens multiply; `TazuServices` is the seam for it.

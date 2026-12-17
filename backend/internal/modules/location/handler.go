@@ -14,22 +14,12 @@ import (
 	"tazu/backend/internal/platform/realtime"
 )
 
-// VehicleLookup returns the driver's registered vehicle type.
-type VehicleLookup func(ctx context.Context, driverID uint64) (string, error)
+type Handler struct{ svc *Service }
 
-type Handler struct {
-	svc     *Service
-	vehicle VehicleLookup
-}
-
-func NewHandler(svc *Service, vehicle VehicleLookup) *Handler {
-	return &Handler{svc: svc, vehicle: vehicle}
-}
+func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 
 // Routes mounts under /drivers/me (driver role).
 func (h *Handler) Routes(r chi.Router) {
-	r.Post("/online", h.online)
-	r.Post("/offline", h.offline)
 	r.Post("/location", h.update)
 }
 
@@ -37,33 +27,6 @@ type positionBody struct {
 	Lat     float64 `json:"lat"`
 	Lng     float64 `json:"lng"`
 	Heading float64 `json:"heading"`
-}
-
-func (h *Handler) online(w http.ResponseWriter, r *http.Request) {
-	var b positionBody
-	if err := httpx.Decode(r, &b); err != nil || !(geo.Point{Lat: b.Lat, Lng: b.Lng}).Valid() {
-		httpx.Error(w, http.StatusBadRequest, "valid lat and lng are required")
-		return
-	}
-	c := auth.FromContext(r.Context())
-	vehicle, err := h.vehicle(r.Context(), c.UserID)
-	if err != nil {
-		httpx.Fail(w, err)
-		return
-	}
-	if err := h.svc.GoOnline(r.Context(), c.UserID, vehicle, geo.Point{Lat: b.Lat, Lng: b.Lng}); err != nil {
-		httpx.Fail(w, err)
-		return
-	}
-	httpx.JSON(w, http.StatusOK, map[string]string{"status": StatusOnline, "vehicle": vehicle})
-}
-
-func (h *Handler) offline(w http.ResponseWriter, r *http.Request) {
-	if err := h.svc.GoOffline(r.Context(), auth.FromContext(r.Context()).UserID); err != nil {
-		httpx.Fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // update is the HTTP fallback; the driver app normally streams over WebSocket.
@@ -93,7 +56,7 @@ func (h *Handler) HandleWS(ctx context.Context, userID uint64, role string, ev r
 	if !p.Valid() {
 		return
 	}
-	if err := h.svc.Update(ctx, userID, p, b.Heading); err != nil && err != ErrOffline {
+	if err := h.svc.Update(ctx, userID, p, b.Heading); err != nil {
 		slog.Warn("ws location update failed", "driver", userID, "err", err)
 	}
 }
