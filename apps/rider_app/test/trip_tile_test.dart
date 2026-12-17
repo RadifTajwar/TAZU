@@ -50,8 +50,8 @@ void main() {
     var tapped = false;
     await pump(tester, trip(), () => tapped = true);
     expect(find.text('Jatrabari'), findsOneWidget);
-    expect(find.text('via Chankharpul'), findsOneWidget);
     expect(find.text('Gulshan 1'), findsOneWidget);
+    expect(find.text('Chankharpul'), findsNothing, reason: 'the list shows only where the trip starts and ends');
     expect(find.text('~121 BDT'), findsOneWidget);
     expect(find.textContaining('Karim · Honda CB Hornet · 1 seat left'), findsOneWidget);
     expect(find.textContaining('your part 5.5 km'), findsOneWidget);

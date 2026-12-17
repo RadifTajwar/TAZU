@@ -38,6 +38,7 @@ func (h *Handler) TripRoutes(r chi.Router) {
 	r.With(driverOnly).Post("/", h.create)
 	r.With(driverOnly).Post("/route-preview", h.routePreview)
 	r.With(driverOnly).Get("/mine", h.mine)
+	r.With(driverOnly).Get("/earnings", h.earnings)
 	r.Get("/{id}", h.get)
 	r.With(riderOnly).Post("/{id}/quote", h.quote)
 	r.With(riderOnly).Post("/{id}/join", h.join)
@@ -102,6 +103,36 @@ func (h *Handler) mine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"trips": ts})
+}
+
+// earnings: GET /trips/earnings?from=<RFC 3339>&to=<RFC 3339> (default: the last 7 days, at most 366 days).
+func (h *Handler) earnings(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	to, from := time.Now(), time.Time{}
+	var err error
+	if raw := q.Get("to"); raw != "" {
+		if to, err = time.Parse(time.RFC3339, raw); err != nil {
+			httpx.Error(w, http.StatusBadRequest, "to must be an RFC 3339 time")
+			return
+		}
+	}
+	from = to.AddDate(0, 0, -7)
+	if raw := q.Get("from"); raw != "" {
+		if from, err = time.Parse(time.RFC3339, raw); err != nil {
+			httpx.Error(w, http.StatusBadRequest, "from must be an RFC 3339 time")
+			return
+		}
+	}
+	if !from.Before(to) || to.Sub(from) > 366*24*time.Hour {
+		httpx.Error(w, http.StatusBadRequest, "from must be before to, at most a year apart")
+		return
+	}
+	rides, err := h.svc.Earnings(r.Context(), caller(r).UserID, from.UTC(), to.UTC())
+	if err != nil {
+		httpx.Fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"earnings": rides})
 }
 
 // search: GET /trips?pickup_lat=&pickup_lng=&dropoff_lat=&dropoff_lng=&at=<RFC 3339>

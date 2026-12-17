@@ -34,7 +34,8 @@ void main() {
     final circles = tester.widget<CircleLayer>(find.byType(CircleLayer)).circles;
     expect(circles, isNotEmpty);
     expect(circles.every((c) => c.useRadiusInMeter && c.radius == 500), isTrue);
-    expect(find.byIcon(Icons.location_on), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('from')), findsOneWidget);
+    expect(find.byKey(const ValueKey('to')), findsOneWidget);
     expect(find.textContaining('OpenStreetMap'), findsOneWidget);
 
     await tester.tap(find.byType(FlutterMap), warnIfMissed: false);

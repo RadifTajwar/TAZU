@@ -17,6 +17,9 @@ class RideScreen extends StatefulWidget {
 }
 
 class _RideScreenState extends State<RideScreen> {
+  /// The driver's whole route and the estimate, folded away until asked for.
+  bool _details = false;
+
   TazuServices get s => widget.services;
 
   late JoinRequest _join = widget.join;
@@ -108,6 +111,11 @@ class _RideScreenState extends State<RideScreen> {
     JoinStatus.cancelled => 'This ride was cancelled',
   };
 
+  void _copyPhone(String phone) {
+    Clipboard.setData(ClipboardData(text: phone));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Phone number copied')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final j = _join;
@@ -115,77 +123,126 @@ class _RideScreenState extends State<RideScreen> {
     final driver = trip?.driver;
     final text = Theme.of(context).textTheme;
     final route = trip?.path ?? const <GeoPoint>[];
+    final canCancel = j.status == JoinStatus.pending || j.status == JoinStatus.accepted;
     return Scaffold(
-      appBar: AppBar(title: Text(j.status.label)),
-      body: ListView(
+      body: MapSheetLayout(
+        sheetFraction: 0.5,
+        leading: const MapBackButton(),
+        overlay: _banner(context, j),
+        map: TazuMap(
+          center: j.pickup.point,
+          locate: s.location.current,
+          fit: [j.pickup.point, j.dropoff.point, ?_driverAt],
+          lines: [
+            if (route.isNotEmpty) MapLine('route', route),
+            MapLine('mine', [j.pickup.point, j.dropoff.point], highlight: true),
+          ],
+          pins: [
+            MapPin('pickup', j.pickup.point, PinKind.pickup, title: 'Pickup'),
+            MapPin('dropoff', j.dropoff.point, PinKind.dropoff, title: 'Dropoff'),
+            if (_driverAt != null) MapPin('driver', _driverAt!, PinKind.driver, title: driver?.name ?? 'Driver'),
+          ],
+        ),
+        bottom: canCancel
+            ? OutlinedButton(
+                onPressed: _busy ? null : _withdraw,
+                child: Text(j.status == JoinStatus.pending ? 'Withdraw bid' : 'Cancel ride'),
+              )
+            : null,
         children: [
-          SizedBox(
-            height: 260,
-            child: TazuMap(
-              center: j.pickup.point,
-              fit: [j.pickup.point, j.dropoff.point, ?_driverAt],
-              lines: [
-                if (route.isNotEmpty) MapLine('route', route),
-                MapLine('mine', [j.pickup.point, j.dropoff.point], highlight: true),
-              ],
-              pins: [
-                MapPin('pickup', j.pickup.point, PinKind.pickup, title: 'Pickup'),
-                MapPin('dropoff', j.dropoff.point, PinKind.dropoff, title: 'Dropoff'),
-                if (_driverAt != null) MapPin('driver', _driverAt!, PinKind.driver, title: driver?.name ?? 'Driver'),
-              ],
+          Text(j.status.label, style: text.labelLarge?.copyWith(color: _statusColor(context, j.status))),
+          const SizedBox(height: 4),
+          Text(_headline, style: text.headlineSmall),
+          if (j.status == JoinStatus.pending) ...[
+            const SizedBox(height: 14),
+            const LinearProgressIndicator(minHeight: 3),
+          ],
+          if (driver != null) ...[
+            const SizedBox(height: 8),
+            MonoRow(
+              leading: InitialAvatar(driver.name, size: 52),
+              title: driver.name,
+              subtitle: [
+                driver.vehicle?.model ?? '',
+                if (driver.vehicle != null) driver.vehicle!.plate,
+              ].where((x) => x.isNotEmpty).join('\n'),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(_headline, style: text.titleLarge),
-                const SizedBox(height: 12),
-                RouteSummary(stops: [j.pickup, j.dropoff]),
-                const SizedBox(height: 8),
-                Text(
-                  'Pickup ${formatWhen(j.pickupAt)} · ${formatDistance(j.distanceMeters)} · '
-                  'your bid ${j.bidLabel} (estimate ${j.estimateLabel})',
+            if (driver.phone != null)
+              MonoRow(
+                icon: Icons.phone,
+                title: driver.phone!,
+                subtitle: 'Tap to copy the number',
+                onTap: () => _copyPhone(driver.phone!),
+              ),
+          ],
+          const SizedBox(height: 16),
+          RouteSummary(stops: [j.pickup, j.dropoff]),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Text(
+                  'Pickup ${formatWhen(j.pickupAt)}\n${formatDistance(j.distanceMeters)} · you pay in cash',
+                  style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
-                if (driver != null) ...[
-                  const Divider(height: 32),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(child: Text(driver.name.isEmpty ? '?' : driver.name[0].toUpperCase())),
-                    title: Text(driver.name),
-                    subtitle: Text(
-                      [
-                        driver.vehicle?.label ?? '',
-                        if (trip != null) 'Trip ${trip.status.label.toLowerCase()}',
-                      ].where((x) => x.isNotEmpty).join(' · '),
-                    ),
-                    trailing: driver.phone == null
-                        ? null
-                        : TextButton.icon(
-                            icon: const Icon(Icons.phone),
-                            label: Text(driver.phone!),
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: driver.phone!));
-                              ScaffoldMessenger.of(context)
-                                  .showSnackBar(const SnackBar(content: Text('Phone number copied')));
-                            },
-                          ),
-                  ),
-                  if (trip != null) RouteSummary(stops: trip.stops, dense: true),
-                ],
-                if (j.status == JoinStatus.pending || j.status == JoinStatus.accepted) ...[
-                  const SizedBox(height: 24),
-                  OutlinedButton(
-                    onPressed: _busy ? null : _withdraw,
-                    child: Text(j.status == JoinStatus.pending ? 'Withdraw bid' : 'Cancel ride'),
-                  ),
-                ],
-              ],
-            ),
+              ),
+              Text(j.bidLabel, style: text.headlineSmall),
+            ],
           ),
+          if (trip != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+              onPressed: () => setState(() => _details = !_details),
+              icon: Icon(_details ? Icons.expand_less : Icons.expand_more),
+              label: Text(_details ? 'Hide trip details' : 'Trip details'),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: !_details
+                  ? const SizedBox(width: double.infinity)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SectionLabel('The driver’s route'),
+                        RouteSummary(stops: trip.stops, dense: true),
+                        const SizedBox(height: 8),
+                        Text('You offered ${j.bidLabel}; the estimate was ${j.estimateLabel}.', style: text.bodySmall),
+                      ],
+                    ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  /// A black banner over the map for the moments that matter most.
+  Widget? _banner(BuildContext context, JoinRequest j) {
+    final line = switch (j.status) {
+      JoinStatus.accepted => 'Pickup around ${formatClock(j.pickupAt)}',
+      JoinStatus.pickedUp => 'On the way to ${j.dropoff.label}',
+      _ => null,
+    };
+    if (line == null) return null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(color: TazuTheme.ink, borderRadius: BorderRadius.circular(14)),
+      child: Text(
+        line,
+        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
 }
+
+/// Green for good news, amber while waiting, red for a no, grey for the rest.
+Color _statusColor(BuildContext context, JoinStatus status) => switch (status) {
+  JoinStatus.accepted || JoinStatus.pickedUp || JoinStatus.droppedOff => StatusColors.good(context),
+  JoinStatus.pending => StatusColors.waiting(context),
+  JoinStatus.rejected || JoinStatus.cancelled => StatusColors.bad(context),
+  JoinStatus.withdrawn => StatusColors.neutral(context),
+};

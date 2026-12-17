@@ -113,9 +113,9 @@ class PointFields extends StatelessWidget {
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _row(context, PointTarget.pickup, Icons.trip_origin, 'Pickup', picker.pickup, pickupName, 'Chankharpul'),
+          _row(context, PointTarget.pickup, 'Pickup', picker.pickup, pickupName, 'Chankharpul'),
           const SizedBox(height: 8),
-          _row(context, PointTarget.dropoff, Icons.place, 'Dropoff', picker.dropoff, dropoffName, 'Tejgaon'),
+          _row(context, PointTarget.dropoff, 'Dropoff', picker.dropoff, dropoffName, 'Tejgaon'),
           Row(
             children: [
               Expanded(child: Text(_hint(), style: text.bodySmall)),
@@ -141,7 +141,6 @@ class PointFields extends StatelessWidget {
   Widget _row(
     BuildContext context,
     PointTarget t,
-    IconData icon,
     String label,
     GeoPoint? point,
     TextEditingController name,
@@ -149,44 +148,59 @@ class PointFields extends StatelessWidget {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final active = picker.next == t;
+    // The marker matches the pin on the map: a dot to get on, a square to get off.
+    final marker = Container(
+      width: 12,
+      height: 12,
+      decoration: BoxDecoration(
+        color: active ? scheme.surface : scheme.onSurface,
+        shape: t == PointTarget.pickup ? BoxShape.circle : BoxShape.rectangle,
+      ),
+    );
     return Row(
       children: [
-        IconButton.filledTonal(
+        IconButton(
           key: ValueKey('select-${t.name}'),
           isSelected: active,
-          icon: Icon(point == null ? icon : Icons.edit_location_alt),
+          style: IconButton.styleFrom(
+            backgroundColor: active ? scheme.onSurface : scheme.surfaceContainer,
+            fixedSize: const Size(44, 44),
+          ),
+          icon: point == null ? marker : Icon(Icons.edit_location_alt, size: 20, color: active ? scheme.surface : null),
           tooltip: point == null ? 'Set $label on the map' : 'Move $label: then tap the map',
           onPressed: () => picker.select(t),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
         Expanded(
           child: TextField(
             key: ValueKey('name-${t.name}'),
             controller: name,
             textCapitalization: TextCapitalization.words,
+            style: const TextStyle(fontWeight: FontWeight.w600),
             decoration: InputDecoration(
               isDense: true,
               labelText: point == null ? '$label: tap the map' : '$label name',
               hintText: hint,
               enabledBorder: active
                   ? OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: scheme.primary, width: 2),
+                      borderRadius: BorderRadius.circular(TazuTheme.radius),
+                      borderSide: BorderSide(color: scheme.onSurface, width: 2),
                     )
                   : null,
+              suffixIcon: point == null
+                  ? null
+                  : IconButton(
+                      key: ValueKey('clear-${t.name}'),
+                      icon: const Icon(Icons.close, size: 20),
+                      tooltip: 'Remove $label',
+                      onPressed: () {
+                        picker.clear(t);
+                        name.clear();
+                      },
+                    ),
             ),
           ),
         ),
-        if (point != null)
-          IconButton(
-            key: ValueKey('clear-${t.name}'),
-            icon: const Icon(Icons.close),
-            tooltip: 'Remove $label',
-            onPressed: () {
-              picker.clear(t);
-              name.clear();
-            },
-          ),
       ],
     );
   }

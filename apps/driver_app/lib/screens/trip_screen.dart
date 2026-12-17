@@ -159,140 +159,140 @@ class _TripScreenState extends State<TripScreen> {
     final done = _requests.where((r) => !r.status.isLive).toList();
     final started = trip.status == TripStatus.started;
 
+    final carried = _requests.where((r) => r.status == JoinStatus.droppedOff).length;
+    Widget? mainButton;
+    if (trip.status == TripStatus.scheduled) {
+      mainButton = FilledButton.icon(
+        onPressed: _tripBusy
+            ? null
+            : () => _tripAction(
+                s.trips.start,
+                confirm: pending.isEmpty
+                    ? null
+                    : 'Bidding closes when you start. ${pending.length == 1 ? 'The bid you have not accepted' : 'The ${pending.length} bids you have not accepted'} will be turned down. Start the trip?',
+              ),
+        icon: const Icon(Icons.play_arrow),
+        label: const Text('Start trip'),
+      );
+    } else if (started) {
+      mainButton = FilledButton.icon(
+        onPressed: _tripBusy
+            ? null
+            : () => _tripAction(
+                s.trips.complete,
+                confirm: riding.any((r) => r.status == JoinStatus.accepted)
+                    ? 'Riders you have not picked up will be cancelled. Finish the trip?'
+                    : 'Finish the trip?',
+              ),
+        icon: const Icon(Icons.flag),
+        label: const Text('Finish trip'),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(title: Text(formatWhen(trip.departureAt)), actions: [_menu(trip)]),
-      body: RefreshIndicator(
+      body: MapSheetLayout(
+        sheetFraction: 0.6,
         onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            SizedBox(
-              height: 240,
-              child: TazuMap(
-                center: trip.origin.point,
-                fit: trip.path,
-                // Riders can be picked up and dropped anywhere in this band.
-                corridor: MapCorridor(trip.path, trip.corridorMeters.toDouble()),
-                lines: [
-                  MapLine('route', trip.path),
-                  for (final r in riding) MapLine('rider${r.id}', [r.pickup.point, r.dropoff.point], highlight: true),
-                ],
-                pins: [
-                  for (var i = 0; i < trip.stops.length; i++)
-                    MapPin(
-                      'stop$i',
-                      trip.stops[i].point,
-                      i == 0
-                          ? PinKind.origin
-                          : i == trip.stops.length - 1
-                          ? PinKind.destination
-                          : PinKind.stop,
-                      title: trip.stops[i].label,
-                    ),
-                  for (final r in [...riding, ...pending]) ...[
-                    MapPin('p${r.id}', r.pickup.point, PinKind.pickup, title: '${r.rider?.name ?? 'Rider'}: pickup'),
-                    MapPin('d${r.id}', r.dropoff.point, PinKind.dropoff, title: '${r.rider?.name ?? 'Rider'}: dropoff'),
-                  ],
-                ],
+        leading: const MapBackButton(),
+        trailing: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            shape: BoxShape.circle,
+            boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
+          ),
+          child: _menu(trip),
+        ),
+        map: TazuMap(
+          center: trip.origin.point,
+          fit: trip.path,
+          // Riders can be picked up and dropped anywhere in this band.
+          corridor: MapCorridor(trip.path, trip.corridorMeters.toDouble()),
+          lines: [
+            MapLine('route', trip.path),
+            for (final r in riding) MapLine('rider${r.id}', [r.pickup.point, r.dropoff.point], highlight: true),
+          ],
+          pins: [
+            for (var i = 0; i < trip.stops.length; i++)
+              MapPin(
+                'stop$i',
+                trip.stops[i].point,
+                i == 0
+                    ? PinKind.origin
+                    : i == trip.stops.length - 1
+                    ? PinKind.destination
+                    : PinKind.stop,
+                title: trip.stops[i].label,
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Chip(label: Text(trip.status.label)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${seatsLine(trip, carried: _requests.where((r) => r.status == JoinStatus.droppedOff).length)}'
-                          ' · ${formatDistance(trip.distanceMeters)}'
-                          '${trip.roadRoute ? ' by road, about ${formatDuration(trip.durationSeconds)}' : ''}',
-                          style: text.bodyMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  RouteSummary(stops: trip.stops),
-                  if (trip.note.isNotEmpty) ...[const SizedBox(height: 8), Text(trip.note, style: text.bodySmall)],
-                  const SizedBox(height: 16),
-                  if (trip.status == TripStatus.scheduled)
-                    FilledButton.icon(
-                      onPressed: _tripBusy
-                          ? null
-                          : () => _tripAction(
-                              s.trips.start,
-                              confirm: pending.isEmpty
-                                  ? null
-                                  : 'Bidding closes when you start. ${pending.length == 1 ? 'The bid you have not accepted' : 'The ${pending.length} bids you have not accepted'} will be turned down. Start the trip?',
-                            ),
-                      icon: const Icon(Icons.play_arrow),
-                      label: const Text('Start trip'),
-                    ),
-                  if (started)
-                    FilledButton.icon(
-                      onPressed: _tripBusy
-                          ? null
-                          : () => _tripAction(
-                              s.trips.complete,
-                              confirm: riding.any((r) => r.status == JoinStatus.accepted)
-                                  ? 'Riders you have not picked up will be cancelled. Finish the trip?'
-                                  : 'Finish the trip?',
-                            ),
-                      icon: const Icon(Icons.flag),
-                      label: const Text('Finish trip'),
-                    ),
-                ],
-              ),
-            ),
-            if (trip.status.isOpen) ...[
-              _header('Riders', riding.isEmpty ? 'Accepted riders show up here.' : null),
-              for (final r in riding) _card(r, started),
-              if (started)
-                _header('Bids', 'Bidding closed when you started the trip.')
-              else ...[
-                _header(
-                  'Bids',
-                  pending.isEmpty
-                      ? (trip.seatsLeft > 0
-                            ? 'No bids yet. Riders on your way will send them here. Bidding closes when you start.'
-                            : 'Your trip is full.')
-                      : null,
-                ),
-                for (final r in pending) _card(r, started),
-              ],
-            ] else
-              for (final r in riding) _card(r, started),
-            if (done.isNotEmpty) ...[
-              _header('Closed', null),
-              for (final r in done)
-                ListTile(
-                  title: Text('${r.rider?.name ?? 'Rider'} · ${r.bidLabel}'),
-                  subtitle: Text('${r.pickup.label} → ${r.dropoff.label}'),
-                  trailing: Text(r.status.label),
-                ),
+            for (final r in [...riding, ...pending]) ...[
+              MapPin('p${r.id}', r.pickup.point, PinKind.pickup, title: '${r.rider?.name ?? 'Rider'}: pickup'),
+              MapPin('d${r.id}', r.dropoff.point, PinKind.dropoff, title: '${r.rider?.name ?? 'Rider'}: dropoff'),
             ],
           ],
         ),
+        bottom: mainButton,
+        children: [
+          Text(formatWhen(trip.departureAt), style: text.headlineSmall),
+          const SizedBox(height: 4),
+          Text(
+            [
+              if (trip.status != TripStatus.scheduled) trip.status.label,
+              seatsLine(trip, carried: carried),
+              '${formatDistance(trip.distanceMeters)}'
+                  '${trip.roadRoute ? ', about ${formatDuration(trip.durationSeconds)}' : ''}',
+            ].join(' · '),
+            style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 14),
+          RouteSummary(stops: trip.stops, dense: true),
+          if (trip.note.isNotEmpty) ...[const SizedBox(height: 8), Text('“${trip.note}”', style: text.bodySmall)],
+          if (trip.status.isOpen) ...[
+            // What needs an answer first: the bids. Then the riders already on the trip.
+            if (started) ...[
+              _header('Riders', riding.isEmpty ? 'Nobody on this trip.' : null),
+              for (final r in riding) _card(r, started),
+              _header('Bids', 'Bidding closed when you started the trip.'),
+            ] else ...[
+              _header(
+                pending.isEmpty ? 'Bids' : '${pending.length} rider${pending.length == 1 ? ' wants' : 's want'} in',
+                pending.isEmpty
+                    ? (trip.seatsLeft > 0
+                          ? 'No bids yet. Riders on your way will send them here.'
+                          : 'Your trip is full.')
+                    : '${trip.seatsLeft} seat${trip.seatsLeft == 1 ? '' : 's'} left. Accept the riders you want.',
+              ),
+              for (final r in pending) _card(r, started),
+            ],
+            if (!started && riding.isNotEmpty) ...[_header('Riders', null), for (final r in riding) _card(r, started)],
+          ] else
+            for (final r in riding) _card(r, started),
+          if (done.isNotEmpty) ...[
+            _header('Closed', null),
+            for (final r in done)
+              MonoRow(
+                leading: InitialAvatar(r.rider?.name ?? '', size: 36),
+                title: '${r.rider?.name ?? 'Rider'} · ${r.bidLabel}',
+                subtitle: '${r.pickup.label} to ${r.dropoff.label}',
+                trailing: Text(r.status.label, style: text.bodySmall),
+              ),
+          ],
+        ],
       ),
     );
   }
 
   Widget _menu(Trip trip) => PopupMenuButton<String>(
     enabled: trip.status.isOpen && !_tripBusy,
+    tooltip: 'More',
     onSelected: (_) => _tripAction(s.trips.cancel, confirm: 'Cancel this trip? Every rider and bid is cancelled.'),
     itemBuilder: (_) => const [PopupMenuItem(value: 'cancel', child: Text('Cancel trip'))],
   );
 
   Widget _header(String title, String? empty) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    padding: const EdgeInsets.only(top: 20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         if (empty != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -302,13 +302,6 @@ class _TripScreenState extends State<TripScreen> {
     ),
   );
 
-  Widget _card(JoinRequest r, bool started) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    child: RequestCard(
-      request: r,
-      tripStarted: started,
-      busy: _busy.contains(r.id),
-      onAction: (a) => _requestAction(r, a),
-    ),
-  );
+  Widget _card(JoinRequest r, bool started) =>
+      RequestCard(request: r, tripStarted: started, busy: _busy.contains(r.id), onAction: (a) => _requestAction(r, a));
 }

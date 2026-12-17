@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +50,8 @@ func stop(p map[string]any, name string) map[string]any {
 var (
 	api    *httptest.Server
 	testDB *gorm.DB
+	// apiNoDocs is the same server with REQUIRE_DRIVER_DOCUMENTS off (the default).
+	apiNoDocs *httptest.Server
 )
 
 func TestMain(m *testing.M) {
@@ -67,6 +70,8 @@ func TestMain(m *testing.M) {
 		"ROUTING_PROVIDER": "straight", // no network in tests
 		"NOMINATIM_URL":    "off",
 		"ADMIN_PASSWORD":   testAdminPassword,
+		// Most tests cover the document review; TestDocumentsOptional covers the default.
+		"REQUIRE_DRIVER_DOCUMENTS": "true",
 	} {
 		os.Setenv(k, v)
 	}
@@ -90,8 +95,12 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	api = httptest.NewServer(server.New(cfg, db, rdb))
+	noDocs := cfg
+	noDocs.RequireDriverDocuments = false
+	apiNoDocs = httptest.NewServer(server.New(noDocs, db, rdb))
 	code := m.Run()
 	api.Close()
+	apiNoDocs.Close()
 	os.RemoveAll(uploads)
 	os.Exit(code)
 }
@@ -513,6 +522,18 @@ func TestRideToTheEnd(t *testing.T) {
 	if amount, _ := pay["amount"].(float64); int(amount) != 9000 || pay["method"] != "cash" {
 		t.Fatalf("payment: %v", pay)
 	}
+	// The cash shows up in the driver's earnings, and only theirs.
+	earned := d.ok("GET", "/trips/earnings", nil)["earnings"].([]any)
+	if len(earned) != 1 || earned[0].(map[string]any)["amount"] != 9000.0 ||
+		int(earned[0].(map[string]any)["join_id"].(float64)) != join {
+		t.Fatalf("earnings: %v", earned)
+	}
+	other := signUp(t, "driver", "Other driver")
+	if e := other.ok("GET", "/trips/earnings", nil)["earnings"].([]any); len(e) != 0 {
+		t.Fatalf("another driver sees earnings: %v", e)
+	}
+	d.fails(400, "", "GET", "/trips/earnings?from=2026-01-01T00:00:00Z&to=2025-01-01T00:00:00Z", nil)
+	r.fails(403, "", "GET", "/trips/earnings", nil)
 	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
 	// The past trip says it carried a rider (its seats_taken is back to 0).
 	for _, x := range d.ok("GET", "/trips/mine?past=true", nil)["trips"].([]any) {
@@ -783,4 +804,55 @@ func TestBiddingClosesWhenTripStarts(t *testing.T) {
 	d.ok("POST", fmt.Sprintf("/joins/%d/pickup", ja), nil)
 	d.ok("POST", fmt.Sprintf("/joins/%d/dropoff", ja), nil)
 	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
+}
+
+// By default (REQUIRE_DRIVER_DOCUMENTS off) a new driver posts and drives a trip
+// right after sign-up, without uploading any documents.
+func TestDocumentsOptional(t *testing.T) {
+	withDocs := api
+	api = apiNoDocs
+	defer func() { api = withDocs }()
+
+	d := signUpWith(t, "driver", "Fresh driver", "bike", false)
+	o := d.ok("GET", "/drivers/me/documents", nil)
+	if o["required"] != false || o["can_drive"] != true || o["status"] == "approved" {
+		t.Fatalf("overview with documents optional: %v", o)
+	}
+	trip := d.postTrip(time.Hour, 1)
+	d.ok("POST", fmt.Sprintf("/trips/%d/start", trip), nil)
+
+	// The same driver is blocked where documents are required.
+	api = withDocs
+	if o := d.ok("GET", "/drivers/me/documents", nil); o["required"] != true || o["can_drive"] != false {
+		t.Fatalf("overview with documents required: %v", o)
+	}
+	d.fails(403, "upload your documents", "POST", "/trips/", map[string]any{
+		"stops":        []any{stop(jatrabari, "Jatrabari"), stop(gulshan1, "Gulshan 1")},
+		"departure_at": time.Now().Add(2 * time.Hour).Format(time.RFC3339),
+		"seats":        1,
+	})
+}
+
+// A rider can take the driver's whole route: pickup at the start, dropoff at the end,
+// priced at 22 BDT per km of the full road route.
+func TestFullRide(t *testing.T) {
+	d := signUp(t, "driver", "Full route driver")
+	trip := d.postTrip(time.Hour, 1)
+	r := signUp(t, "rider", "Full ride rider")
+	path := fmt.Sprintf("/trips/%d/quote", trip)
+	m := r.ok("POST", path, map[string]any{"pickup": jatrabari, "dropoff": gulshan1})
+	tripView := r.ok("GET", fmt.Sprintf("/trips/%d", trip), nil)["trip"].(map[string]any)
+	full := tripView["distance_meters"].(float64)
+	dist := m["distance_meters"].(float64)
+	if dist < full*0.95 || dist > full*1.05 {
+		t.Fatalf("full ride distance %v, trip %v", dist, full)
+	}
+	want := math.Ceil(22*dist/1000) * 100
+	if m["estimated_fare"].(float64) != want {
+		t.Fatalf("full ride fare %v, want %v", m["estimated_fare"], want)
+	}
+	j := r.ok("POST", fmt.Sprintf("/trips/%d/join", trip), bid(jatrabari, gulshan1, int(want)))
+	if j["join"].(map[string]any)["status"] != "pending" {
+		t.Fatalf("full ride join: %v", j)
+	}
 }

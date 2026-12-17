@@ -25,7 +25,7 @@ void main() {
     await signUpThroughUi(tester, phone: newPhone(), name: 'Rafi Rider');
 
     // Find screen: every upcoming trip before any point is set.
-    await waitFor(tester, find.text('Where are you going?'));
+    await waitFor(tester, find.text('Where to?'));
     await waitForInList(tester, find.textContaining(driverName));
 
     // Points: pickup, then dropoff.
@@ -69,6 +69,15 @@ void main() {
     await waitFor(tester, find.textContaining('Estimated fare'));
     expect(find.text('Your part of the trip'), findsOneWidget);
 
+    // Full ride: the driver's whole route, priced at once, no points to pick. Then back to the part.
+    await tapOn(tester, find.text('Full ride'));
+    await waitFor(tester, find.textContaining('Estimated fare'));
+    expect(find.text('Your part of the trip'), findsNothing);
+    expect(find.textContaining('Send bid'), findsOneWidget);
+    await tapOn(tester, find.text('Part of the route'));
+    await waitFor(tester, find.text('Your part of the trip'));
+    await waitFor(tester, find.textContaining('Estimated fare'));
+
     // A tap outside the 1 km band is refused and changes nothing.
     await tapMapAt(tester, tejgaon);
     await settle(tester, const Duration(milliseconds: 300));
@@ -106,6 +115,10 @@ void main() {
     final joinId = (((requests['requests'] as List).first as Map)['id'] as num).toInt();
     await tester.runAsync(() => driver!.post('/joins/$joinId/accept'));
     await waitFor(tester, find.text('Accepted'));
+
+    // The news is in the inbox too.
+    await tapOn(tester, find.text('Inbox'));
+    await waitFor(tester, find.text('Your bid was accepted'));
 
     await tearDownApp(tester, services);
   }, skip: skipE2e != null);

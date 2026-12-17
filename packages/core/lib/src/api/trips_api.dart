@@ -1,4 +1,5 @@
 import '../maps/polyline.dart';
+import '../models/earning.dart';
 import '../models/geo_point.dart';
 import '../models/join_request.dart';
 import '../models/trip.dart';
@@ -114,6 +115,21 @@ class TripsApi {
 
   Future<List<Trip>> mine({bool past = false}) async =>
       _trips(await _api.get('/trips/mine', query: {if (past) 'past': 'true'}));
+
+  /// Riders this driver dropped off between [from] and [to] (what they paid in cash).
+  Future<List<Earning>> earnings({required DateTime from, required DateTime to}) async => [
+    for (final e
+        in (await _api.get(
+              '/trips/earnings',
+              query: {'from': from.toUtc().toIso8601String(), 'to': to.toUtc().toIso8601String()},
+            ))['earnings']
+            as List)
+      Earning.fromJson(e as Map<String, dynamic>),
+  ];
+
+  /// The week starting [monday] (local time).
+  Future<EarningsWeek> week(DateTime monday) async =>
+      EarningsWeek(monday, await earnings(from: monday, to: monday.add(const Duration(days: 7))));
 
   Future<List<JoinRequest>> requests(int tripId) async => [
     for (final j in (await _api.get('/trips/$tripId/requests'))['requests'] as List)

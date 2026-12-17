@@ -1000,3 +1000,27 @@ func onBoardMessage(n int64) string {
 	}
 	return fmt.Sprintf("%d riders are still on board. Drop them off before you finish the trip.", n)
 }
+
+// Earning is one rider a driver dropped off: what they paid (cash, minor units) and when.
+type Earning struct {
+	JoinID         uint64    `json:"join_id"`
+	TripID         uint64    `json:"trip_id"`
+	Amount         int64     `json:"amount"`
+	Currency       string    `json:"currency"`
+	DistanceMeters uint32    `json:"distance_meters"`
+	DroppedOffAt   time.Time `json:"dropped_off_at"`
+}
+
+// Earnings lists the riders driverID dropped off in [from, to), oldest first.
+// The app groups them by day in the driver's own time zone.
+func (s *Service) Earnings(ctx context.Context, driverID uint64, from, to time.Time) ([]Earning, error) {
+	out := []Earning{}
+	err := s.db.WithContext(ctx).Table("join_requests AS j").
+		Select("j.id AS join_id, j.trip_id, j.bid_amount AS amount, j.currency, j.distance_meters, j.dropped_off_at").
+		Joins("JOIN trips AS t ON t.id = j.trip_id").
+		Where("t.driver_id = ? AND j.status = ? AND j.dropped_off_at >= ? AND j.dropped_off_at < ?",
+			driverID, JoinDroppedOff, from, to).
+		Order("j.dropped_off_at").
+		Scan(&out).Error
+	return out, err
+}

@@ -44,6 +44,8 @@ The end-to-end tests drive the real screens with taps and drags (including tappi
 
 ### Driver: documents (before the first trip)
 
+_Only with `REQUIRE_DRIVER_DOCUMENTS=true` on the backend. By default (false, for now) a new driver goes straight to Home and can post trips; Documents stays in Menu, marked "Optional for now". The e2e tests check whichever mode the server runs in._
+
 - ✅ Right after sign-up the driver only sees their documents; "Post a trip" is not there. A bike isn't asked for a fitness certificate; a car must give fitness and insurance.
 - ✅ Each document needs every side; the photo box asks again if a side is missing; a wrong NID number, a past expiry date, a non-picture file are refused with the reason.
 - ✅ Send for review only once everything required is there; then "We are checking your documents".

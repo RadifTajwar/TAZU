@@ -12,35 +12,43 @@ class TripCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconTile(trip.vehicleType == VehicleType.bike ? Icons.two_wheeler : Icons.directions_car),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: Text(formatWhen(trip.departureAt), style: text.titleMedium)),
-                  if (trip.pendingCount > 0)
-                    Badge(
-                      label: Text('${trip.pendingCount} bid${trip.pendingCount == 1 ? '' : 's'}'),
-                      backgroundColor: scheme.primary,
-                      textColor: scheme.onPrimary,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    )
-                  else
-                    Text(trip.status.label, style: text.labelLarge?.copyWith(color: scheme.outline)),
+                  Row(
+                    children: [
+                      Expanded(child: Text(formatWhen(trip.departureAt), style: text.titleMedium)),
+                      if (trip.pendingCount > 0)
+                        Badge(
+                          label: Text('${trip.pendingCount} bid${trip.pendingCount == 1 ? '' : 's'}'),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          largeSize: 22,
+                        )
+                      else
+                        Text(trip.status.label, style: text.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  RouteSummary(stops: trip.stops, dense: true),
+                  const SizedBox(height: 6),
+                  Text('${formatDistance(trip.distanceMeters)} · ${seatsLine(trip)}', style: text.bodySmall),
                 ],
               ),
-              const SizedBox(height: 8),
-              RouteSummary(stops: trip.stops, dense: true),
-              const SizedBox(height: 8),
-              Text('${formatDistance(trip.distanceMeters)} · ${seatsLine(trip)}', style: text.bodySmall),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

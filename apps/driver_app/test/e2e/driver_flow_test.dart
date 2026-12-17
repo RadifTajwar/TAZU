@@ -24,12 +24,30 @@ void main() {
     final driverName = 'Driver ${newPhone().substring(7)}';
     await signUpThroughUi(tester, phone: newPhone(), name: driverName, driver: true);
 
-    // A new driver only sees their documents until they are approved
-    // (documents_flow_test does that through the screens); approve through the API here.
-    await waitFor(tester, find.text('Add your documents to start driving'));
-    await tester.runAsync(() => ApiUser.withToken(services.auth.token!, services.auth.user!.id).getApproved());
-    await waitFor(tester, find.text('My trips')); // live, when the approval comes in
+    // With documents required (REQUIRE_DRIVER_DOCUMENTS=true) a new driver only sees their documents
+    // until approved (documents_flow_test does that through the screens); approve through the API here.
+    // With documents optional (the default) the app opens straight away.
+    // Signed up: either the documents page or the app (see below).
+    await waitFor(
+      tester,
+      find.byWidgetPredicate(
+        (w) => w is Text && (w.data == 'Add your documents to start driving' || w.data == 'Ready to drive?'),
+      ),
+    );
+    final me = ApiUser.withToken(services.auth.token!, services.auth.user!.id);
+    if ((await tester.runAsync(me.documentsRequired))!) {
+      await waitFor(tester, find.text('Add your documents to start driving'));
+      await tester.runAsync(me.getApproved);
+    }
+    await waitFor(tester, find.text('Ready to drive?')); // live, when the approval comes in
+    await tapOn(tester, find.text('Menu'));
     expect(find.textContaining(driverName), findsOneWidget);
+    await tapOn(tester, find.text('Home'));
+    // The map opens full screen, with the big round button to post.
+    await tapOn(tester, find.byTooltip('Full screen map'));
+    await waitFor(tester, find.text('No trips posted'));
+    await settle(tester, const Duration(seconds: 1));
+    await tapOn(tester, find.byTooltip('Close map'));
     await tapOn(tester, find.text('Post a trip'));
     await waitFor(tester, find.text('Tap the map where you start.'));
 
@@ -115,6 +133,15 @@ void main() {
     expect(find.text('Finish the trip?'), findsOneWidget); // nobody left waiting, so no warning
     await tapOn(tester, find.text('Yes'));
     await waitFor(tester, find.text('Completed'));
+
+    // Back home: the cash is in this week's earnings, and the bid is in the inbox.
+    await tapOn(tester, find.byType(BackButton));
+    await waitFor(tester, find.text('Ready to drive?'));
+    await tapOn(tester, find.text('Earnings').last);
+    await waitFor(tester, find.text('BDT 90'));
+    expect(find.text('Riders dropped off'), findsOneWidget);
+    await tapOn(tester, find.text('Inbox'));
+    await waitFor(tester, find.textContaining('New bid: 90 BDT'));
 
     await tearDownApp(tester, services);
   }, skip: skipE2e != null);

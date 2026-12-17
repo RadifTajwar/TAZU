@@ -4,9 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
 import 'documents_screen.dart';
-import 'home_screen.dart';
+import 'driver_shell.dart';
 
-/// After sign-in: a driver who is not approved yet only sees their documents.
+/// After sign-in: while the server requires documents, a driver who is not approved
+/// yet only sees their documents. While documents are optional, the app opens directly.
 /// Once approved, the trips screen opens (live, when the review comes in).
 class DriverGate extends StatefulWidget {
   const DriverGate({super.key, required this.services});
@@ -21,6 +22,9 @@ class _DriverGateState extends State<DriverGate> {
   TazuServices get s => widget.services;
 
   bool? _approved;
+
+  /// Whether the server makes drivers register documents first (REQUIRE_DRIVER_DOCUMENTS).
+  var _required = true;
   String? _error;
   StreamSubscription<RealtimeEvent>? _sub;
 
@@ -31,7 +35,7 @@ class _DriverGateState extends State<DriverGate> {
     // Approved, or suspended, while the app is open.
     _sub = s.realtime.on('driver.verification').listen((ev) {
       final status = VerificationStatus.parse(ev.data['status'] as String?);
-      _set(status == VerificationStatus.approved);
+      _set(!_required || status == VerificationStatus.approved);
     });
   }
 
@@ -44,7 +48,9 @@ class _DriverGateState extends State<DriverGate> {
   Future<void> _load() async {
     try {
       final v = await s.documents.overview();
-      _set(v.status == VerificationStatus.approved);
+      // While documents are optional, every driver goes straight to the app.
+      _required = v.required;
+      _set(!v.required || v.status == VerificationStatus.approved);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
@@ -62,11 +68,11 @@ class _DriverGateState extends State<DriverGate> {
   @override
   Widget build(BuildContext context) {
     return switch (_approved) {
-      true => HomeScreen(services: s),
+      true => DriverShell(services: s),
       false => DocumentsScreen(
         services: s,
         onboarding: true,
-        onStatus: (v) => _set(v.status == VerificationStatus.approved),
+        onStatus: (v) => _set(!v.required || v.status == VerificationStatus.approved),
       ),
       null => Scaffold(
         body: Center(
