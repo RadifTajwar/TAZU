@@ -29,6 +29,7 @@ class DriverVerification {
     required this.status,
     required this.canDrive,
     required this.items,
+    this.required = true,
     this.reviewNote = '',
     this.blocked = '',
     this.missing = const [],
@@ -39,6 +40,9 @@ class DriverVerification {
 
   /// False until approved, and again once a required paper expires.
   final bool canDrive;
+
+  /// False while the server doesn't make drivers register documents (they are optional).
+  final bool required;
 
   /// Why the driver can't drive ("" when they can).
   final String blocked;
@@ -54,6 +58,7 @@ class DriverVerification {
     status: VerificationStatus.parse(json['status'] as String?),
     reviewNote: json['review_note'] as String? ?? '',
     canDrive: json['can_drive'] as bool? ?? false,
+    required: json['required'] as bool? ?? true,
     blocked: json['blocked'] as String? ?? '',
     missing: (json['missing'] as List? ?? const []).cast<String>(),
     items: (json['documents'] as List? ?? const [])

@@ -49,7 +49,9 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	docSvc := driverdocs.NewService(db, driverdocs.DiskStore{Dir: cfg.UploadDir}, hub, notifySvc)
 	docHandler := driverdocs.NewHandler(docSvc)
 	tripSvc := trips.NewService(db, userRepo, paySvc, notifySvc, hub, router, cfg.RouteMaxDetourKm, cfg.AvgSpeedKmh)
-	// Only drivers whose documents are approved (and not expired) may post or start trips.
+	// With REQUIRE_DRIVER_DOCUMENTS on, only drivers whose documents are approved
+	// (and not expired) may post or start trips; off (the default), documents are optional.
+	docSvc.SetRequired(cfg.RequireDriverDocuments)
 	tripSvc.SetDriverGate(docSvc.CanDrive)
 	userHandler := users.NewHandler(userRepo)
 	userHandler.OnVehicleChanged = docSvc.VehicleChanged

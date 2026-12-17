@@ -92,7 +92,24 @@ class MenuTab extends StatelessWidget {
             subtitle: vehicle?.label,
             onTap: () => showComingSoon(context, 'Changing your vehicle'),
           ),
-          MenuRow(icon: Icons.description_outlined, title: 'Documents', onTap: nav.documents),
+          ListenableBuilder(
+            listenable: nav.data,
+            builder: (context, _) {
+              final docs = nav.data.docs;
+              return MenuRow(
+                icon: Icons.description_outlined,
+                title: 'Documents',
+                subtitle: docs == null
+                    ? null
+                    : docs.status == VerificationStatus.approved
+                    ? 'Approved'
+                    : !docs.required
+                    ? 'Optional for now'
+                    : null,
+                onTap: nav.documents,
+              );
+            },
+          ),
           MenuRow(icon: Icons.list_alt, title: 'My trips', onTap: nav.myTrips),
           const MenuSection('Money'),
           MenuRow(icon: Icons.payments_outlined, title: 'Earnings', onTap: () => nav.goTab(2)),

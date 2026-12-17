@@ -204,6 +204,13 @@ class StatusCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final v = verification;
     final (IconData icon, Color bg, Color fg, String title, String body) = switch (v.status) {
+      VerificationStatus.fresh when !v.required => (
+        Icons.badge_outlined,
+        scheme.surfaceContainer,
+        scheme.onSurface,
+        'Documents are optional for now',
+        'You can post trips right away. Adding your papers now gets you verified before they become required.',
+      ),
       VerificationStatus.fresh => (
         Icons.badge_outlined,
         scheme.surfaceContainer,

@@ -30,7 +30,28 @@ void main() {
     await tester.pumpWidget(DriverApp(services: services));
     await signUpThroughUi(tester, phone: newPhone(), name: 'Docs Driver ${newPhone().substring(7)}', driver: true);
 
-    // Straight to the documents: nothing else until approved.
+    // Documents optional (REQUIRE_DRIVER_DOCUMENTS off, the default): the app opens, and
+    // Documents in the menu says they are optional.
+    // Signed up: either the documents page or the app (see below).
+    await waitFor(
+      tester,
+      find.byWidgetPredicate(
+        (w) => w is Text && (w.data == 'Add your documents to start driving' || w.data == 'Ready to drive?'),
+      ),
+    );
+    final me = ApiUser.withToken(services.auth.token!, services.auth.user!.id);
+    if (!(await tester.runAsync(me.documentsRequired))!) {
+      await waitFor(tester, find.text('Ready to drive?'));
+      await tapOn(tester, find.text('Menu'));
+      await waitFor(tester, find.text('Optional for now'));
+      await tapOn(tester, find.text('Documents'));
+      await waitFor(tester, find.text('Documents are optional for now'));
+      expect(find.text('Send for review'), findsOneWidget);
+      await tearDownApp(tester, services);
+      return;
+    }
+
+    // Documents required: straight to the documents, nothing else until approved.
     await waitFor(tester, find.text('Add your documents to start driving'));
     expect(find.text('Post a trip'), findsNothing);
     expect(find.text('6 more documents to go.'), findsOneWidget);

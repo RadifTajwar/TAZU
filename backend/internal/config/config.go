@@ -55,6 +55,9 @@ type Config struct {
 	// password switches the admin side off; in development it defaults to "tazu-admin".
 	AdminUser     string
 	AdminPassword string
+	// RequireDriverDocuments makes drivers upload papers and wait for approval before they
+	// can post or start trips. Off by default for now: drivers drive right after sign-up.
+	RequireDriverDocuments bool
 }
 
 // Load reads a .env file if present, then the process environment.
@@ -96,6 +99,8 @@ func Load() Config {
 		UploadDir:     get("UPLOAD_DIR", "./data/uploads"),
 		AdminUser:     get("ADMIN_USER", "admin"),
 		AdminPassword: adminPassword(),
+
+		RequireDriverDocuments: getBool("REQUIRE_DRIVER_DOCUMENTS", false),
 	}
 }
 

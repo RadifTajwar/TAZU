@@ -49,6 +49,8 @@ func stop(p map[string]any, name string) map[string]any {
 var (
 	api    *httptest.Server
 	testDB *gorm.DB
+	// apiNoDocs is the same server with REQUIRE_DRIVER_DOCUMENTS off (the default).
+	apiNoDocs *httptest.Server
 )
 
 func TestMain(m *testing.M) {
@@ -67,6 +69,8 @@ func TestMain(m *testing.M) {
 		"ROUTING_PROVIDER": "straight", // no network in tests
 		"NOMINATIM_URL":    "off",
 		"ADMIN_PASSWORD":   testAdminPassword,
+		// Most tests cover the document review; TestDocumentsOptional covers the default.
+		"REQUIRE_DRIVER_DOCUMENTS": "true",
 	} {
 		os.Setenv(k, v)
 	}
@@ -90,8 +94,12 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	api = httptest.NewServer(server.New(cfg, db, rdb))
+	noDocs := cfg
+	noDocs.RequireDriverDocuments = false
+	apiNoDocs = httptest.NewServer(server.New(noDocs, db, rdb))
 	code := m.Run()
 	api.Close()
+	apiNoDocs.Close()
 	os.RemoveAll(uploads)
 	os.Exit(code)
 }
@@ -795,4 +803,31 @@ func TestBiddingClosesWhenTripStarts(t *testing.T) {
 	d.ok("POST", fmt.Sprintf("/joins/%d/pickup", ja), nil)
 	d.ok("POST", fmt.Sprintf("/joins/%d/dropoff", ja), nil)
 	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
+}
+
+// By default (REQUIRE_DRIVER_DOCUMENTS off) a new driver posts and drives a trip
+// right after sign-up, without uploading any documents.
+func TestDocumentsOptional(t *testing.T) {
+	withDocs := api
+	api = apiNoDocs
+	defer func() { api = withDocs }()
+
+	d := signUpWith(t, "driver", "Fresh driver", "bike", false)
+	o := d.ok("GET", "/drivers/me/documents", nil)
+	if o["required"] != false || o["can_drive"] != true || o["status"] == "approved" {
+		t.Fatalf("overview with documents optional: %v", o)
+	}
+	trip := d.postTrip(time.Hour, 1)
+	d.ok("POST", fmt.Sprintf("/trips/%d/start", trip), nil)
+
+	// The same driver is blocked where documents are required.
+	api = withDocs
+	if o := d.ok("GET", "/drivers/me/documents", nil); o["required"] != true || o["can_drive"] != false {
+		t.Fatalf("overview with documents required: %v", o)
+	}
+	d.fails(403, "upload your documents", "POST", "/trips/", map[string]any{
+		"stops":        []any{stop(jatrabari, "Jatrabari"), stop(gulshan1, "Gulshan 1")},
+		"departure_at": time.Now().Add(2 * time.Hour).Format(time.RFC3339),
+		"seats":        1,
+	})
 }

@@ -80,7 +80,15 @@ type Service struct {
 	notify *notifications.Service
 	now    func() time.Time
 	loc    *time.Location
+	// required: drivers need approved papers to drive. When false, documents are optional.
+	required bool
 }
+
+// SetRequired turns the document requirement on or off (REQUIRE_DRIVER_DOCUMENTS).
+func (s *Service) SetRequired(on bool) { s.required = on }
+
+// Required reports whether drivers need approved documents to drive.
+func (s *Service) Required() bool { return s.required }
 
 func NewService(db *gorm.DB, files FileStore, hub *realtime.Hub, notify *notifications.Service) *Service {
 	loc, err := time.LoadLocation("Asia/Dhaka")
@@ -127,7 +135,10 @@ type Overview struct {
 	Status      string `json:"status"`
 	ReviewNote  string `json:"review_note,omitempty"`
 	VehicleType string `json:"vehicle_type"`
-	// CanDrive is false until approved, and again once a required paper expires.
+	// Required is false while documents are optional (REQUIRE_DRIVER_DOCUMENTS off).
+	Required bool `json:"required"`
+	// CanDrive is false until approved, and again once a required paper expires
+	// (always true while documents are not required).
 	CanDrive bool `json:"can_drive"`
 	// Blocked says why the driver can't drive ("" when they can).
 	Blocked string `json:"blocked,omitempty"`
@@ -205,7 +216,10 @@ func (s *Service) Overview(ctx context.Context, userID uint64) (*Overview, error
 		}
 		o.Items = append(o.Items, it)
 	}
-	o.Blocked = s.blocked(p, docs)
+	o.Required = s.required
+	if s.required {
+		o.Blocked = s.blocked(p, docs)
+	}
 	o.CanDrive = o.Blocked == ""
 	return o, nil
 }
@@ -243,6 +257,9 @@ func lowerFirst(s string) string {
 
 // CanDrive returns a 403 saying why when the driver may not post or start trips.
 func (s *Service) CanDrive(ctx context.Context, userID uint64) error {
+	if !s.required {
+		return nil
+	}
 	p, err := s.loadProfile(ctx, s.db, userID)
 	if err != nil {
 		return err

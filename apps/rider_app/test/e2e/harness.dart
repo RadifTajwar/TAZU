@@ -214,6 +214,9 @@ class ApiUser {
   Future<Map<String, dynamic>> post(String path, [Object? body]) async =>
       (await _dio.post<Map<String, dynamic>>(path, data: body)).data ?? const {};
 
+  /// Whether the server makes drivers register documents before driving (REQUIRE_DRIVER_DOCUMENTS).
+  Future<bool> documentsRequired() async => (await get('/drivers/me/documents/'))['required'] as bool? ?? true;
+
   Future<Map<String, dynamic>> get(String path) async => (await _dio.get<Map<String, dynamic>>(path)).data!;
 
   /// Posts Jatrabari -> Chankharpul -> Gulshan 1, leaving in [departIn]. Returns the trip id.
