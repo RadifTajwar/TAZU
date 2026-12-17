@@ -231,35 +231,38 @@ class _TripScreenState extends State<TripScreen> {
         ),
         bottom: mainButton,
         children: [
-          Row(children: [Tag(trip.status.label)]),
-          const SizedBox(height: 8),
           Text(formatWhen(trip.departureAt), style: text.headlineSmall),
           const SizedBox(height: 4),
           Text(
-            '${seatsLine(trip, carried: carried)}'
-            ' · ${formatDistance(trip.distanceMeters)}'
-            '${trip.roadRoute ? ' by road, about ${formatDuration(trip.durationSeconds)}' : ''}',
-            style: text.bodySmall,
+            [
+              if (trip.status != TripStatus.scheduled) trip.status.label,
+              seatsLine(trip, carried: carried),
+              '${formatDistance(trip.distanceMeters)}'
+                  '${trip.roadRoute ? ', about ${formatDuration(trip.durationSeconds)}' : ''}',
+            ].join(' · '),
+            style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 12),
-          RouteSummary(stops: trip.stops),
-          if (trip.note.isNotEmpty) ...[const SizedBox(height: 8), Text(trip.note, style: text.bodySmall)],
+          const SizedBox(height: 14),
+          RouteSummary(stops: trip.stops, dense: true),
+          if (trip.note.isNotEmpty) ...[const SizedBox(height: 8), Text('“${trip.note}”', style: text.bodySmall)],
           if (trip.status.isOpen) ...[
-            _header('Riders', riding.isEmpty ? 'Accepted riders show up here.' : null),
-            for (final r in riding) _card(r, started),
-            if (started)
-              _header('Bids', 'Bidding closed when you started the trip.')
-            else ...[
+            // What needs an answer first: the bids. Then the riders already on the trip.
+            if (started) ...[
+              _header('Riders', riding.isEmpty ? 'Nobody on this trip.' : null),
+              for (final r in riding) _card(r, started),
+              _header('Bids', 'Bidding closed when you started the trip.'),
+            ] else ...[
               _header(
                 pending.isEmpty ? 'Bids' : '${pending.length} rider${pending.length == 1 ? ' wants' : 's want'} in',
                 pending.isEmpty
                     ? (trip.seatsLeft > 0
-                          ? 'No bids yet. Riders on your way will send them here. Bidding closes when you start.'
+                          ? 'No bids yet. Riders on your way will send them here.'
                           : 'Your trip is full.')
                     : '${trip.seatsLeft} seat${trip.seatsLeft == 1 ? '' : 's'} left. Accept the riders you want.',
               ),
               for (final r in pending) _card(r, started),
             ],
+            if (!started && riding.isNotEmpty) ...[_header('Riders', null), for (final r in riding) _card(r, started)],
           ] else
             for (final r in riding) _card(r, started),
           if (done.isNotEmpty) ...[
@@ -268,7 +271,7 @@ class _TripScreenState extends State<TripScreen> {
               MonoRow(
                 leading: InitialAvatar(r.rider?.name ?? '', size: 36),
                 title: '${r.rider?.name ?? 'Rider'} · ${r.bidLabel}',
-                subtitle: '${r.pickup.label} → ${r.dropoff.label}',
+                subtitle: '${r.pickup.label} to ${r.dropoff.label}',
                 trailing: Text(r.status.label, style: text.bodySmall),
               ),
           ],

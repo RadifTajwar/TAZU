@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
-/// A driver's trip in the search results. With a match it shows the rider's
-/// estimate and when the driver should reach their pickup.
+/// A driver's trip in the search results: when, where to, who, and (with a match) your price.
+/// Kept to three short lines; the full route and details are on the trip page.
 class TripTile extends StatelessWidget {
   const TripTile({super.key, required this.trip, required this.onTap});
 
@@ -15,55 +15,51 @@ class TripTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final m = trip.match;
     final driver = trip.driver;
+    final muted = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
-        ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconTile(trip.vehicleType == VehicleType.bike ? Icons.two_wheeler : Icons.directions_car, size: 48),
-            const SizedBox(width: 14),
+            IconTile(trip.vehicleType == VehicleType.bike ? Icons.two_wheeler : Icons.directions_car, size: 52),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text('Leaves ${formatWhen(trip.departureAt)}', style: text.titleMedium)),
-                      if (m != null)
-                        Text(
-                          // Search estimates follow the driver's path; the exact road fare comes with the quote.
-                          '${m.roadDistance ? '' : '~'}${formatMoney(m.estimatedFare, m.currency)}',
-                          style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  RouteSummary(stops: trip.stops, dense: true),
-                  const SizedBox(height: 6),
+                  Text(formatWhen(trip.departureAt), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  RouteLine(trip.origin.label, trip.destination.label, style: text.bodyLarge),
+                  const SizedBox(height: 2),
                   Text(
                     [
                       if (driver != null) driver.name,
                       if (driver?.vehicle != null) driver!.vehicle!.model,
                       '${trip.seatsLeft} seat${trip.seatsLeft == 1 ? '' : 's'} left',
                     ].join(' · '),
-                    style: text.bodySmall,
+                    style: muted,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (m != null) ...[
-                    const SizedBox(height: 2),
+                  if (m != null)
                     Text(
-                      'Reaches your pickup around ${formatClock(m.pickupEta)} · your part ${formatDistance(m.distanceMeters)}',
-                      style: text.bodySmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w600),
+                      'Pickup ~${formatClock(m.pickupEta)} · your part ${formatDistance(m.distanceMeters)}',
+                      style: muted,
                     ),
-                  ],
                 ],
               ),
             ),
+            const SizedBox(width: 12),
+            if (m != null)
+              Text(
+                // Search estimates follow the driver's path; the exact road fare comes with the quote.
+                '${m.roadDistance ? '' : '~'}${formatMoney(m.estimatedFare, m.currency)}',
+                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              )
+            else
+              Icon(Icons.chevron_right, color: scheme.outline),
           ],
         ),
       ),

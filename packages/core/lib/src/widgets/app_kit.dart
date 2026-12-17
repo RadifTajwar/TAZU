@@ -582,3 +582,31 @@ extension EarningsWeekLabels on EarningsWeek {
   String get totalLabel => moneyBig(total, currency);
   String get distanceLabel => formatDistance(distanceMeters);
 }
+
+/// "Jatrabari → Gulshan 1" on one line, with an arrow icon (no glyph needed in the font).
+class RouteLine extends StatelessWidget {
+  const RouteLine(this.from, this.to, {super.key, this.style});
+
+  final String from;
+  final String to;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = style ?? DefaultTextStyle.of(context).style;
+    return Row(
+      children: [
+        Flexible(
+          child: Text(from, style: s, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Icon(Icons.arrow_forward, size: (s.fontSize ?? 14) * 0.95, color: s.color),
+        ),
+        Flexible(
+          child: Text(to, style: s, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    );
+  }
+}

@@ -26,6 +26,9 @@ class _FindScreenState extends State<FindScreen> {
   GeoPoint _center = kDefaultMapCenter;
   final _points = PointPicker();
   bool _wasComplete = false;
+
+  /// Showing the pickup and dropoff fields (after "Where to?" or a tap on the map).
+  bool _picking = false;
   final _pickupName = TextEditingController();
   final _dropoffName = TextEditingController();
   DateTime? _at;
@@ -65,6 +68,7 @@ class _FindScreenState extends State<FindScreen> {
   }
 
   void _onMapTap(GeoPoint p) {
+    if (!_picking) setState(() => _picking = true);
     if (_points.tap(p) == null) hintMove(context);
   }
 
@@ -94,6 +98,7 @@ class _FindScreenState extends State<FindScreen> {
   }
 
   void _clear() {
+    _picking = false;
     _pickupName.clear();
     _dropoffName.clear();
     _at = null;
@@ -178,20 +183,31 @@ class _FindScreenState extends State<FindScreen> {
           lines: [for (final t in (trips ?? const <Trip>[]).take(10)) MapLine('trip${t.id}', t.path)],
         ),
         children: [
-          Text('Where are you going?', style: text.headlineSmall),
-          const SizedBox(height: 14),
-          PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
-          Row(
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.schedule, size: 18),
-                label: Text(_at == null ? 'Any time' : formatWhen(_at!)),
-                onPressed: _pickTime,
-              ),
-              const Spacer(),
-              if (_pickup != null || _dropoff != null || _at != null)
-                TextButton(onPressed: _clear, child: const Text('Clear')),
-            ],
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _picking || !_points.isEmpty
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Where are you going?', style: text.headlineSmall),
+                      const SizedBox(height: 14),
+                      PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
+                      Row(
+                        children: [
+                          ActionChip(
+                            avatar: const Icon(Icons.schedule, size: 18),
+                            label: Text(_at == null ? 'Any time' : formatWhen(_at!)),
+                            onPressed: _pickTime,
+                          ),
+                          const Spacer(),
+                          TextButton(onPressed: _clear, child: const Text('Clear')),
+                        ],
+                      ),
+                    ],
+                  )
+                : _WhereTo(onTap: () => setState(() => _picking = true)),
           ),
           const SizedBox(height: 4),
           if (_loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
@@ -220,14 +236,11 @@ class _FindScreenState extends State<FindScreen> {
     // The summary says what the list shows, which can lag the points while a new search runs.
     final summary = _tripsMatched
         ? '${trips.length} driver${trips.length == 1 ? '' : 's'} pass your pickup and dropoff'
-        : 'Upcoming trips. Tap where you are going from and to, to see the drivers going your way.';
+        : 'Upcoming trips';
     return [
       Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 2),
-        child: Text(
-          summary,
-          style: _tripsMatched ? text.titleMedium : text.bodyMedium?.copyWith(color: text.bodySmall?.color),
-        ),
+        child: Text(summary, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
       ),
       if (trips.isEmpty)
         Padding(
@@ -242,6 +255,54 @@ class _FindScreenState extends State<FindScreen> {
         ),
       for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
     ];
+  }
+}
+
+/// The big grey "Where to?" bar: opens the pickup and dropoff fields.
+class _WhereTo extends StatelessWidget {
+  const _WhereTo({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: const ValueKey('where-to'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+          child: Row(
+            children: [
+              const Icon(Icons.search, size: 26),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  'Where to?',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(20)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.schedule, size: 18),
+                    const SizedBox(width: 6),
+                    Text('Any time', style: Theme.of(context).textTheme.labelLarge),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

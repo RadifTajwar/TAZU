@@ -17,6 +17,9 @@ class RideScreen extends StatefulWidget {
 }
 
 class _RideScreenState extends State<RideScreen> {
+  /// The driver's whole route and the estimate, folded away until asked for.
+  bool _details = false;
+
   TazuServices get s => widget.services;
 
   late JoinRequest _join = widget.join;
@@ -161,10 +164,8 @@ class _RideScreenState extends State<RideScreen> {
               title: driver.name,
               subtitle: [
                 driver.vehicle?.model ?? '',
-                if (driver.rating != null) '★ ${driver.rating!.toStringAsFixed(1)}',
-                if (trip != null) 'Trip ${trip.status.label.toLowerCase()}',
-              ].where((x) => x.isNotEmpty).join(' · '),
-              trailing: driver.vehicle == null ? null : Tag(driver.vehicle!.plate, outlined: true),
+                if (driver.vehicle != null) driver.vehicle!.plate,
+              ].where((x) => x.isNotEmpty).join('\n'),
             ),
             if (driver.phone != null)
               MonoRow(
@@ -176,17 +177,43 @@ class _RideScreenState extends State<RideScreen> {
           ],
           const SizedBox(height: 16),
           RouteSummary(stops: [j.pickup, j.dropoff]),
-          const SizedBox(height: 10),
-          MonoRow(
-            icon: Icons.payments_outlined,
-            title: 'Your bid ${j.bidLabel} · cash',
-            subtitle:
-                'Pickup ${formatWhen(j.pickupAt)} · ${formatDistance(j.distanceMeters)} · estimate ${j.estimateLabel}',
-            divider: false,
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Text(
+                  'Pickup ${formatWhen(j.pickupAt)}\n${formatDistance(j.distanceMeters)} · you pay in cash',
+                  style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ),
+              Text(j.bidLabel, style: text.headlineSmall),
+            ],
           ),
-          if (trip != null && driver != null) ...[
-            const SectionLabel('The driver’s route'),
-            RouteSummary(stops: trip.stops, dense: true),
+          if (trip != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
+              onPressed: () => setState(() => _details = !_details),
+              icon: Icon(_details ? Icons.expand_less : Icons.expand_more),
+              label: Text(_details ? 'Hide trip details' : 'Trip details'),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: !_details
+                  ? const SizedBox(width: double.infinity)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SectionLabel('The driver’s route'),
+                        RouteSummary(stops: trip.stops, dense: true),
+                        const SizedBox(height: 8),
+                        Text('You offered ${j.bidLabel}; the estimate was ${j.estimateLabel}.', style: text.bodySmall),
+                      ],
+                    ),
+            ),
           ],
         ],
       ),

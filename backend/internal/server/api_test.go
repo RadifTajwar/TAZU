@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -830,4 +831,28 @@ func TestDocumentsOptional(t *testing.T) {
 		"departure_at": time.Now().Add(2 * time.Hour).Format(time.RFC3339),
 		"seats":        1,
 	})
+}
+
+// A rider can take the driver's whole route: pickup at the start, dropoff at the end,
+// priced at 22 BDT per km of the full road route.
+func TestFullRide(t *testing.T) {
+	d := signUp(t, "driver", "Full route driver")
+	trip := d.postTrip(time.Hour, 1)
+	r := signUp(t, "rider", "Full ride rider")
+	path := fmt.Sprintf("/trips/%d/quote", trip)
+	m := r.ok("POST", path, map[string]any{"pickup": jatrabari, "dropoff": gulshan1})
+	tripView := r.ok("GET", fmt.Sprintf("/trips/%d", trip), nil)["trip"].(map[string]any)
+	full := tripView["distance_meters"].(float64)
+	dist := m["distance_meters"].(float64)
+	if dist < full*0.95 || dist > full*1.05 {
+		t.Fatalf("full ride distance %v, trip %v", dist, full)
+	}
+	want := math.Ceil(22*dist/1000) * 100
+	if m["estimated_fare"].(float64) != want {
+		t.Fatalf("full ride fare %v, want %v", m["estimated_fare"], want)
+	}
+	j := r.ok("POST", fmt.Sprintf("/trips/%d/join", trip), bid(jatrabari, gulshan1, int(want)))
+	if j["join"].(map[string]any)["status"] != "pending" {
+		t.Fatalf("full ride join: %v", j)
+	}
 }

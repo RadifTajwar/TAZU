@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
-import '../../widgets/trip_card.dart';
 import '../drive_map_screen.dart';
 import '../driver_data.dart';
 import '../driver_shell.dart';
@@ -58,7 +57,7 @@ class HomeTab extends StatelessWidget {
                       Text(
                         next == null
                             ? 'Post where you are going. Riders on the way bid to join.'
-                            : '${formatWhen(next.departureAt)} to ${next.destination.label}',
+                            : formatWhen(next.departureAt),
                         style: text.titleMedium?.copyWith(fontWeight: FontWeight.w400),
                       ),
                       if (docs != null && !docs.canDrive) ...[
@@ -94,15 +93,21 @@ class HomeTab extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      _WeekCard(data: nav.data, onTap: () => nav.goTab(2)),
-                      if (next != null) ...[
-                        const SizedBox(height: 8),
-                        SectionLabel(
-                          'Upcoming trips',
-                          trailing: TextButton(onPressed: nav.myTrips, child: const Text('See all')),
+                      // One card: the next trip when there is one, else this week's money.
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: next == null
+                            ? _WeekCard(data: nav.data, onTap: () => nav.goTab(2))
+                            : _NextTripCard(trip: next, onTap: () => nav.openTrip(next.id)),
+                      ),
+                      if (upcoming.length > 1)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: nav.myTrips,
+                            child: Text('${upcoming.length - 1} more upcoming trip${upcoming.length == 2 ? '' : 's'}'),
+                          ),
                         ),
-                        for (final t in upcoming.take(3)) TripCard(trip: t, onTap: () => nav.openTrip(t.id)),
-                      ],
                     ],
                   ),
                 ),
@@ -210,6 +215,61 @@ class _WeekCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The next trip in one glance: when, where to, and how many riders are waiting.
+class _NextTripCard extends StatelessWidget {
+  const _NextTripCard({required this.trip, required this.onTap});
+
+  final Trip trip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final n = trip.pendingCount;
+    return Material(
+      color: scheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RouteLine(
+                      trip.origin.label,
+                      trip.destination.label,
+                      style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      n > 0
+                          ? '$n rider${n == 1 ? '' : 's'} waiting for your answer'
+                          : '${trip.seatsLeft} seat${trip.seatsLeft == 1 ? '' : 's'} open · no bids yet',
+                      style: text.bodyMedium?.copyWith(
+                        color: n > 0 ? scheme.onSurface : scheme.onSurfaceVariant,
+                        fontWeight: n > 0 ? FontWeight.w700 : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (n > 0) Badge(label: Text('$n'), largeSize: 24, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              const SizedBox(width: 4),
               const Icon(Icons.chevron_right),
             ],
           ),
