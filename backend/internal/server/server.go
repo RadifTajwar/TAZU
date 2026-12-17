@@ -17,6 +17,7 @@ import (
 
 	"tazu/backend/internal/config"
 	"tazu/backend/internal/modules/auth"
+	"tazu/backend/internal/modules/driverdocs"
 	"tazu/backend/internal/modules/location"
 	"tazu/backend/internal/modules/notifications"
 	"tazu/backend/internal/modules/payments"
@@ -45,7 +46,13 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 	router := routing.New(routing.Config{
 		Provider: cfg.RoutingProvider, GoogleAPIKey: cfg.GoogleRoutesAPIKey, OSRMURL: cfg.OSRMURL, AvgSpeedKmh: cfg.AvgSpeedKmh,
 	}, rdb)
+	docSvc := driverdocs.NewService(db, driverdocs.DiskStore{Dir: cfg.UploadDir}, hub, notifySvc)
+	docHandler := driverdocs.NewHandler(docSvc)
 	tripSvc := trips.NewService(db, userRepo, paySvc, notifySvc, hub, router, cfg.RouteMaxDetourKm, cfg.AvgSpeedKmh)
+	// Only drivers whose documents are approved (and not expired) may post or start trips.
+	tripSvc.SetDriverGate(docSvc.CanDrive)
+	userHandler := users.NewHandler(userRepo)
+	userHandler.OnVehicleChanged = docSvc.VehicleChanged
 
 	nominatim := cfg.NominatimURL
 	if nominatim == "off" {
@@ -86,13 +93,15 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", auth.NewHandler(authSvc).Routes)
+		r.With(driverdocs.AdminAuth(cfg.AdminUser, cfg.AdminPassword)).Route("/admin", docHandler.AdminRoutes)
 
 		r.Group(func(r chi.Router) {
 			r.Use(authSvc.Middleware)
-			r.Route("/users", users.NewHandler(userRepo).Routes)
+			r.Route("/users", userHandler.Routes)
 			r.Route("/drivers/me", func(r chi.Router) {
 				r.Use(auth.RequireRole(users.RoleDriver))
 				locHandler.Routes(r)
+				r.Route("/documents", docHandler.DriverRoutes)
 			})
 			r.Route("/trips", tripHandler.TripRoutes)
 			r.Route("/joins", tripHandler.JoinRoutes)
@@ -114,6 +123,9 @@ func New(cfg config.Config, db *gorm.DB, rdb *redis.Client) http.Handler {
 			})
 		})
 	})
+
+	// Driver document review pages for admins: http://host/admin/
+	r.With(driverdocs.AdminAuth(cfg.AdminUser, cfg.AdminPassword)).Route("/admin", docHandler.AdminPages)
 
 	// WebSocket: wss://host/ws?token=<jwt>
 	r.With(authSvc.Middleware).Get("/ws", func(w http.ResponseWriter, r *http.Request) {

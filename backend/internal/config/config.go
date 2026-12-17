@@ -48,6 +48,13 @@ type Config struct {
 
 	FCMCredentialsFile string
 	FCMProjectID       string
+
+	// UploadDir keeps driver document pictures.
+	UploadDir string
+	// AdminUser and AdminPassword guard /admin (driver document review). An empty
+	// password switches the admin side off; in development it defaults to "tazu-admin".
+	AdminUser     string
+	AdminPassword string
 }
 
 // Load reads a .env file if present, then the process environment.
@@ -85,8 +92,25 @@ func Load() Config {
 
 		FCMCredentialsFile: get("FCM_CREDENTIALS_FILE", ""),
 		FCMProjectID:       get("FCM_PROJECT_ID", ""),
+
+		UploadDir:     get("UPLOAD_DIR", "./data/uploads"),
+		AdminUser:     get("ADMIN_USER", "admin"),
+		AdminPassword: adminPassword(),
 	}
 }
+
+func adminPassword() string {
+	if v := get("ADMIN_PASSWORD", ""); v != "" {
+		return v
+	}
+	if get("APP_ENV", "development") == "development" {
+		return DevAdminPassword
+	}
+	return ""
+}
+
+// DevAdminPassword is the /admin password in development when ADMIN_PASSWORD is not set.
+const DevAdminPassword = "tazu-admin"
 
 func (c Config) IsDev() bool { return c.Env == "development" }
 

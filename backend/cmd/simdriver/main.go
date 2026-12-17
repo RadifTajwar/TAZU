@@ -4,6 +4,9 @@
 // Chankharpul, and prints every event. With -accept it accepts each bid; with
 // -drive it then starts the trip, picks the rider up and drops them off.
 //
+// Drivers can only drive once their documents are approved, so on first run it
+// uploads sample documents and approves them with the dev admin password.
+//
 //	go run ./cmd/simdriver -accept -drive
 package main
 
@@ -13,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -22,13 +26,14 @@ import (
 )
 
 var (
-	api    = flag.String("api", "http://localhost:8080", "API base URL")
-	phone  = flag.String("phone", "01700000001", "driver phone")
-	otp    = flag.String("otp", "123456", "OTP code (DEV_OTP_CODE)")
-	depart = flag.Duration("depart", 30*time.Minute, "departure time from now")
-	accept = flag.Bool("accept", false, "accept every bid")
-	drive  = flag.Bool("drive", false, "after accepting: start the trip, pick up and drop off the rider")
-	token  string
+	api           = flag.String("api", "http://localhost:8080", "API base URL")
+	phone         = flag.String("phone", "01700000001", "driver phone")
+	otp           = flag.String("otp", "123456", "OTP code (DEV_OTP_CODE)")
+	depart        = flag.Duration("depart", 30*time.Minute, "departure time from now")
+	accept        = flag.Bool("accept", false, "accept every bid")
+	drive         = flag.Bool("drive", false, "after accepting: start the trip, pick up and drop off the rider")
+	adminPassword = flag.String("admin-password", "tazu-admin", "ADMIN_PASSWORD, to approve the sim driver's documents")
+	token         string
 )
 
 // The route from the product brief.
@@ -128,6 +133,75 @@ func signIn() {
 	}
 	token = res.Token
 	log.Printf("signed in as driver %d", res.UserID)
+	getApproved(res.UserID)
+}
+
+// A tiny JPEG header: enough for the API's file check.
+var sampleJPEG = append([]byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00}, make([]byte, 512)...)
+
+// getApproved uploads sample documents and approves them, unless the driver can already drive.
+func getApproved(userID uint64) {
+	var o struct {
+		Status   string `json:"status"`
+		CanDrive bool   `json:"can_drive"`
+	}
+	must(call("GET", "/api/v1/drivers/me/documents/", nil, &o))
+	if o.CanDrive {
+		return
+	}
+	expiry := time.Now().AddDate(2, 0, 0).Format(time.DateOnly)
+	docs := []struct {
+		typ    string
+		fields map[string]string
+		sides  []string
+	}{
+		{"profile_photo", nil, []string{"photo"}},
+		{"nid", map[string]string{"number": "1234567890"}, []string{"front", "back"}},
+		{"driving_licence", map[string]string{"number": "DK0123456L00001", "expires_on": expiry}, []string{"front", "back"}},
+		{"vehicle_registration", map[string]string{"number": "DHAKA METRO-HA 12-3456"}, []string{"front", "back"}},
+		{"tax_token", map[string]string{"expires_on": expiry}, []string{"photo"}},
+		{"vehicle_photo", nil, []string{"photo"}},
+	}
+	if o.Status == "new" || o.Status == "rejected" {
+		for _, d := range docs {
+			must(uploadDoc(d.typ, d.fields, d.sides))
+		}
+		must(call("POST", "/api/v1/drivers/me/documents/submit", nil, nil))
+	}
+	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/v1/admin/drivers/%d/approve", *api, userID), nil)
+	req.SetBasicAuth("admin", *adminPassword)
+	res, err := http.DefaultClient.Do(req)
+	must(err)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		log.Fatalf("approving the sim driver's documents: %s (is -admin-password right?)", res.Status)
+	}
+	log.Printf("uploaded sample documents and approved them")
+}
+
+func uploadDoc(typ string, fields map[string]string, sides []string) error {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	for _, side := range sides {
+		fw, _ := mw.CreateFormFile(side, side+".jpg")
+		_, _ = fw.Write(sampleJPEG)
+	}
+	mw.Close()
+	req, _ := http.NewRequest("POST", *api+"/api/v1/drivers/me/documents/"+typ, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("upload %s: %s", typ, res.Status)
+	}
+	return nil
 }
 
 func call(method, path string, body, out any) error {

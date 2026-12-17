@@ -1,6 +1,7 @@
 package users
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -9,7 +10,11 @@ import (
 	"tazu/backend/internal/platform/httpx"
 )
 
-type Handler struct{ repo *Repository }
+type Handler struct {
+	repo *Repository
+	// OnVehicleChanged runs when a driver switches to another vehicle (its papers must be checked again).
+	OnVehicleChanged func(ctx context.Context, userID uint64) error
+}
 
 func NewHandler(repo *Repository) *Handler { return &Handler{repo: repo} }
 
@@ -87,9 +92,16 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := auth.FromContext(r.Context())
-	if err := h.repo.UpdateVehicle(r.Context(), c.UserID, body.VehicleType, body.VehicleModel, body.VehiclePlate); err != nil {
+	changed, err := h.repo.UpdateVehicle(r.Context(), c.UserID, body.VehicleType, body.VehicleModel, body.VehiclePlate)
+	if err != nil {
 		httpx.Fail(w, err)
 		return
+	}
+	if changed && h.OnVehicleChanged != nil {
+		if err := h.OnVehicleChanged(r.Context(), c.UserID); err != nil {
+			httpx.Fail(w, err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
