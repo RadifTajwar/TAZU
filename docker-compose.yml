@@ -55,8 +55,11 @@ services:
     environment:
       MYSQL_DSN: ${MYSQL_USER:-tazu}:${MYSQL_PASSWORD:-tazu}@tcp(mysql:3306)/${MYSQL_DATABASE:-tazu}?parseTime=true&multiStatements=true
       REDIS_ADDR: redis:6379
+      UPLOAD_DIR: /data/uploads
     ports:
       - "8080:8080"
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       mysql:
         condition: service_healthy
@@ -66,3 +69,4 @@ services:
 volumes:
   mysql-data:
   redis-data:
+  uploads:

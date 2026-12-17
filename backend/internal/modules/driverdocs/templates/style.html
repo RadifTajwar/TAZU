@@ -1,0 +1,23 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TAZU admin: driver documents</title>
+<style>
+ body{font:15px/1.45 system-ui,sans-serif;margin:0;background:#f5f6f8;color:#1b1d21}
+ header{background:#0f7b5f;color:#fff;padding:12px 20px} header a{color:#fff;text-decoration:none;font-weight:600}
+ main{max-width:1100px;margin:0 auto;padding:20px}
+ table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden}
+ th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #e6e8eb} th{background:#fafbfc;font-weight:600}
+ .tabs a{display:inline-block;margin-right:8px;padding:6px 12px;border-radius:16px;background:#fff;color:#1b1d21;text-decoration:none}
+ .tabs a.on{background:#0f7b5f;color:#fff}
+ .chip{display:inline-block;padding:2px 10px;border-radius:12px;font-size:13px;background:#e6e8eb}
+ .new{background:#e6e8eb}.in_review,.pending{background:#fff1c2}.approved{background:#cdf0de}.rejected,.expired{background:#ffd5d2}
+ .card{background:#fff;border-radius:8px;padding:16px;margin-bottom:14px}
+ .pics{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+ .pics a img{max-height:220px;max-width:340px;border:1px solid #ddd;border-radius:6px}
+ .msg{padding:10px 14px;border-radius:6px;margin-bottom:14px;background:#cdf0de}.err{background:#ffd5d2}
+ form{display:inline-block;margin:4px 8px 0 0} input[type=text]{padding:6px;width:280px}
+ button{padding:6px 14px;border:0;border-radius:6px;cursor:pointer;background:#0f7b5f;color:#fff}
+ button.no{background:#c0392b} .muted{color:#6b7280}
+</style></head><body><header><a href="/admin/">TAZU admin · Driver documents</a></header><main>
+{{end}}
+{{define "foot"}}</main></body></html>{{end}}

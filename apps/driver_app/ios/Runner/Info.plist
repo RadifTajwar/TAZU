@@ -4,6 +4,10 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>TAZU uses your location to match you with nearby riders and share your position during trips.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>TAZU takes photos of your driving licence, NID and vehicle papers so we can approve you as a driver.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos of your driving licence, NID and vehicle papers so we can approve you as a driver.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

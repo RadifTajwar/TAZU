@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../auth/token_storage.dart';
@@ -47,6 +49,27 @@ class ApiClient {
   Future<Map<String, dynamic>> post(String path, [Object? body]) => _send(() => _dio.post(path, data: body));
 
   Future<Map<String, dynamic>> put(String path, [Object? body]) => _send(() => _dio.put(path, data: body));
+
+  /// Posts multipart/form-data (file uploads). Uploads get more time than JSON calls.
+  Future<Map<String, dynamic>> postForm(String path, FormData form) => _send(
+    () => _dio.post(
+      path,
+      data: form,
+      options: Options(contentType: 'multipart/form-data', sendTimeout: const Duration(minutes: 2)),
+    ),
+  );
+
+  /// Downloads raw bytes, e.g. a picture only the signed-in user may see.
+  Future<Uint8List> getBytes(String path) async {
+    try {
+      final res = await _dio.get<List<int>>(path, options: Options(responseType: ResponseType.bytes));
+      return Uint8List.fromList(res.data ?? const []);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401) onUnauthorized?.call();
+      throw ApiException(e.message ?? 'Network error', statusCode: status);
+    }
+  }
 
   Future<Map<String, dynamic>> _send(Future<Response<dynamic>> Function() request) async {
     try {

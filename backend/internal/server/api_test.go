@@ -66,9 +66,16 @@ func TestMain(m *testing.M) {
 		"JWT_SECRET": "test-secret", "FARE_PER_KM": "22", "ROUTE_MAX_DETOUR_KM": "0.5",
 		"ROUTING_PROVIDER": "straight", // no network in tests
 		"NOMINATIM_URL":    "off",
+		"ADMIN_PASSWORD":   testAdminPassword,
 	} {
 		os.Setenv(k, v)
 	}
+	uploads, err := os.MkdirTemp("", "tazu-uploads")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(uploads)
+	os.Setenv("UPLOAD_DIR", uploads)
 	cfg := config.Load()
 	db, err := database.Open(cfg.MySQLDSN, false)
 	if err != nil {
@@ -85,6 +92,7 @@ func TestMain(m *testing.M) {
 	api = httptest.NewServer(server.New(cfg, db, rdb))
 	code := m.Run()
 	api.Close()
+	os.RemoveAll(uploads)
 	os.Exit(code)
 }
 
@@ -154,7 +162,13 @@ func (u *user) fails(status int, want, method, path string, body any) {
 
 func newPhone() string { return fmt.Sprintf("017%08d", rand.IntN(100000000)) }
 
+// signUp registers a rider, or a driver (bike) whose documents are uploaded and approved.
 func signUp(t *testing.T, role, name string) *user {
+	t.Helper()
+	return signUpWith(t, role, name, "bike", role == "driver")
+}
+
+func signUpWith(t *testing.T, role, name, vehicle string, approve bool) *user {
 	t.Helper()
 	phone := newPhone()
 	call(t, "", "POST", "/auth/otp/request", map[string]any{"phone": phone, "role": role})
@@ -164,7 +178,7 @@ func signUp(t *testing.T, role, name string) *user {
 	}
 	body := map[string]any{"registration_token": v.body["registration_token"], "name": name}
 	if role == "driver" {
-		body["vehicle_type"] = "bike"
+		body["vehicle_type"] = vehicle
 		body["vehicle_model"] = "Honda CB Hornet"
 		body["vehicle_plate"] = "DHAKA METRO-HA 12-3456"
 	}
@@ -172,7 +186,11 @@ func signUp(t *testing.T, role, name string) *user {
 	if r.status != 201 {
 		t.Fatalf("register: %d %s", r.status, r.raw)
 	}
-	return &user{t: t, token: r.body["token"].(string), id: uint64(r.body["user_id"].(float64)), phone: phone}
+	u := &user{t: t, token: r.body["token"].(string), id: uint64(r.body["user_id"].(float64)), phone: phone}
+	if approve {
+		u.getApproved() // only approved drivers may post trips
+	}
+	return u
 }
 
 func id(m map[string]any, key string) int {
@@ -437,14 +455,7 @@ func TestAcceptFillsSeatsAndWithdrawsOtherBids(t *testing.T) {
 }
 
 func TestCarSeats(t *testing.T) {
-	phone := newPhone()
-	call(t, "", "POST", "/auth/otp/request", map[string]any{"phone": phone, "role": "driver"})
-	v := call(t, "", "POST", "/auth/otp/verify", map[string]any{"phone": phone, "role": "driver", "code": "123456"})
-	reg := call(t, "", "POST", "/auth/register", map[string]any{
-		"registration_token": v.body["registration_token"], "name": "Car Driver",
-		"vehicle_type": "car", "vehicle_model": "Toyota Axio", "vehicle_plate": "DHAKA METRO-GA 11-1111",
-	})
-	d := &user{t: t, token: reg.body["token"].(string)}
+	d := signUpWith(t, "driver", "Car Driver", "car", true)
 	d.fails(400, "", "POST", "/trips/", map[string]any{
 		"stops": []any{stop(jatrabari, "J"), stop(gulshan1, "G")}, "departure_at": time.Now().Add(time.Hour).Format(time.RFC3339), "seats": 5,
 	})
@@ -731,14 +742,7 @@ func TestSeveralBidsDriverChooses(t *testing.T) {
 // Radif's rule (Dec 17): once the driver starts the trip, bidding is closed. The trip
 // leaves riders' search, new bids are refused and bids still waiting are turned down.
 func TestBiddingClosesWhenTripStarts(t *testing.T) {
-	phone := newPhone()
-	call(t, "", "POST", "/auth/otp/request", map[string]any{"phone": phone, "role": "driver"})
-	v := call(t, "", "POST", "/auth/otp/verify", map[string]any{"phone": phone, "role": "driver", "code": "123456"})
-	reg := call(t, "", "POST", "/auth/register", map[string]any{
-		"registration_token": v.body["registration_token"], "name": "Car Driver",
-		"vehicle_type": "car", "vehicle_model": "Toyota Axio", "vehicle_plate": "DHAKA METRO-GA 22-2222",
-	})
-	d := &user{t: t, token: reg.body["token"].(string)}
+	d := signUpWith(t, "driver", "Car Driver", "car", true)
 	trip := d.postTrip(5*time.Minute, 3)
 	path := fmt.Sprintf("/trips/%d/join", trip)
 	a := signUp(t, "rider", "Rider A")

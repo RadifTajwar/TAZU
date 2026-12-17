@@ -1,0 +1,21 @@
+{{define "driver.html"}}{{template "head"}}{{$d := .D}}{{$o := .D.Overview}}
+{{if .Msg}}<div class="msg">{{.Msg}}</div>{{end}}{{if .Err}}<div class="msg err">{{.Err}}</div>{{end}}
+<div class="card">
+ <h2 style="margin:0 0 6px">{{$d.Name}} <span class="chip {{$d.Status}}">{{title $d.Status}}</span></h2>
+ <div class="muted">{{$d.Phone}} · {{$d.VehicleType}} · {{$d.VehicleModel}} · {{$d.VehiclePlate}}</div>
+ {{if $o.ReviewNote}}<p>Note to driver: {{$o.ReviewNote}}</p>{{end}}
+ {{if $o.Missing}}<p>Missing: {{range $i, $m := $o.Missing}}{{if $i}}, {{end}}{{$m}}{{end}}</p>{{end}}
+ <form method="post" action="/admin/drivers/{{$d.UserID}}/approve"><button>Approve driver</button></form>
+ <form method="post" action="/admin/drivers/{{$d.UserID}}/reject"><input type="text" name="note" placeholder="Why (the driver reads this)" required minlength="3"> <button class="no">Reject driver</button></form>
+</div>
+{{range $it := $o.Items}}<div class="card">
+ <strong>{{.Title}}</strong>{{if not .IsRequired}} <span class="muted">(optional)</span>{{end}}
+ {{with .Document}} <span class="chip {{.Status}}">{{.Status}}</span>{{if .Expired}} <span class="chip expired">expired</span>{{end}}
+  <div class="muted">{{if .Number}}Number: <b>{{.Number}}</b> · {{end}}{{if .ExpiresOn}}Expires: <b>{{.ExpiresOn}}</b> · {{end}}uploaded {{.UpdatedAt.Format "2 Jan 2006 15:04"}}</div>
+  {{if .RejectReason}}<div>Rejected: {{.RejectReason}}</div>{{end}}
+  <div class="pics">{{range .Files}}<a href="/admin/files/{{.ID}}" target="_blank">{{if eq .ContentType "application/pdf"}}{{.Side}} (PDF){{else}}<img src="/admin/files/{{.ID}}" alt="{{.Side}}">{{end}}</a>{{end}}</div>
+  <form method="post" action="/admin/drivers/{{$d.UserID}}/documents/{{$it.Key}}/approve"><button>Approve</button></form>
+  <form method="post" action="/admin/drivers/{{$d.UserID}}/documents/{{$it.Key}}/reject"><input type="text" name="reason" placeholder="Why (e.g. photo is blurry)" required minlength="3"> <button class="no">Reject</button></form>
+ {{else}} <span class="chip">not uploaded</span>{{end}}
+</div>{{end}}
+{{template "foot"}}{{end}}

@@ -26,3 +26,6 @@ pubspec_overrides.yaml
 
 # OSRM road-routing data (scripts/osrm-bangladesh.sh)
 /data/
+
+# Driver document uploads (UPLOAD_DIR)
+backend/data/

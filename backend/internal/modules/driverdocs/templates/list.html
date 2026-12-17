@@ -1,0 +1,11 @@
+{{define "list.html"}}{{template "head"}}
+<p class="tabs">{{range .Statuses}}<a href="/admin/?status={{.}}" class="{{if eq . $.Status}}on{{end}}">{{title .}}</a>{{end}}<a href="/admin/?status=" class="{{if eq "" $.Status}}on{{end}}">all</a></p>
+<table><tr><th>Driver</th><th>Phone</th><th>Vehicle</th><th>Status</th><th>Submitted</th></tr>
+{{range .Drivers}}<tr>
+ <td><a href="/admin/drivers/{{.UserID}}">{{if .Name}}{{.Name}}{{else}}(no name){{end}}</a></td><td>{{.Phone}}</td>
+ <td>{{.VehicleType}} · {{.VehicleModel}} · {{.VehiclePlate}}</td>
+ <td><span class="chip {{.Status}}">{{title .Status}}</span></td>
+ <td class="muted">{{if .SubmittedAt}}{{.SubmittedAt.Format "2 Jan 2006 15:04"}}{{else}}not yet{{end}}</td></tr>
+{{else}}<tr><td colspan="5" class="muted">No drivers here.</td></tr>{{end}}
+</table>
+{{template "foot"}}{{end}}

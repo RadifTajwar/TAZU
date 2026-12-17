@@ -24,7 +24,11 @@ void main() {
     final driverName = 'Driver ${newPhone().substring(7)}';
     await signUpThroughUi(tester, phone: newPhone(), name: driverName, driver: true);
 
-    await waitFor(tester, find.text('My trips'));
+    // A new driver only sees their documents until they are approved
+    // (documents_flow_test does that through the screens); approve through the API here.
+    await waitFor(tester, find.text('Add your documents to start driving'));
+    await tester.runAsync(() => ApiUser.withToken(services.auth.token!, services.auth.user!.id).getApproved());
+    await waitFor(tester, find.text('My trips')); // live, when the approval comes in
     expect(find.textContaining(driverName), findsOneWidget);
     await tapOn(tester, find.text('Post a trip'));
     await waitFor(tester, find.text('Tap the map where you start.'));

@@ -3,6 +3,7 @@ package users
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -57,7 +58,7 @@ func (r *Repository) Register(ctx context.Context, in auth.Registration) (uint64
 			return nil
 		}
 		p := DriverProfile{UserID: u.ID, VehicleType: in.VehicleType, VehicleModel: in.VehicleModel,
-			VehiclePlate: in.VehiclePlate, Rating: 5}
+			VehiclePlate: in.VehiclePlate, Rating: 5, VerificationStatus: "new"}
 		return tx.Save(&p).Error
 	})
 	return id, err
@@ -80,9 +81,21 @@ func (r *Repository) DriverProfile(ctx context.Context, userID uint64) (*DriverP
 	return &p, err
 }
 
-func (r *Repository) UpdateVehicle(ctx context.Context, userID uint64, vehicleType, model, plate string) error {
-	return r.db.WithContext(ctx).Model(&DriverProfile{}).Where("user_id = ?", userID).
+// UpdateVehicle saves the driver's vehicle and reports whether it is a different
+// vehicle (type or plate changed), whose papers must then be checked again.
+func (r *Repository) UpdateVehicle(ctx context.Context, userID uint64, vehicleType, model, plate string) (bool, error) {
+	old, err := r.DriverProfile(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	err = r.db.WithContext(ctx).Model(&DriverProfile{}).Where("user_id = ?", userID).
 		Updates(map[string]any{"vehicle_type": vehicleType, "vehicle_model": model, "vehicle_plate": plate}).Error
+	changed := old.VehicleType != vehicleType || normalizePlate(old.VehiclePlate) != normalizePlate(plate)
+	return changed, err
+}
+
+func normalizePlate(p string) string {
+	return strings.Join(strings.Fields(strings.ToUpper(p)), " ")
 }
 
 // People returns the public view of each user in ids, with vehicle details for drivers.

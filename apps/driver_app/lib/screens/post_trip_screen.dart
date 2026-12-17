@@ -65,6 +65,7 @@ class _PostTripScreenState extends State<PostTripScreen> {
   @override
   void dispose() {
     for (final d in _stops) {
+      _names.forget(d.address);
       d.address.dispose();
     }
     _note.dispose();
@@ -105,6 +106,7 @@ class _PostTripScreenState extends State<PostTripScreen> {
     final previous = _history.removeLast();
     setState(() {
       for (final d in _stops) {
+        _names.forget(d.address); // a name still on its way must not land in a disposed field
         d.address.dispose();
       }
       _stops
@@ -143,7 +145,9 @@ class _PostTripScreenState extends State<PostTripScreen> {
   void _remove(int i) {
     _save();
     setState(() {
-      _stops.removeAt(i).address.dispose();
+      final removed = _stops.removeAt(i).address;
+      _names.forget(removed); // a name still on its way must not land in a disposed field
+      removed.dispose();
       _moving = null;
     });
     _stopsChanged();

@@ -48,6 +48,20 @@ type Service struct {
 	router   routing.Router
 	matcher  Matcher
 	now      func() time.Time
+	// canDrive refuses drivers who may not drive (documents not approved or expired).
+	canDrive func(ctx context.Context, driverID uint64) error
+}
+
+// SetDriverGate makes posting and starting trips ask gate first.
+func (s *Service) SetDriverGate(gate func(ctx context.Context, driverID uint64) error) {
+	s.canDrive = gate
+}
+
+func (s *Service) checkDriver(ctx context.Context, driverID uint64) error {
+	if s.canDrive == nil {
+		return nil
+	}
+	return s.canDrive(ctx, driverID)
 }
 
 func NewService(db *gorm.DB, u *users.Repository, p *payments.Service, n *notifications.Service,
@@ -108,6 +122,9 @@ func (s *Service) CreateTrip(ctx context.Context, driverID uint64, in CreateTrip
 	}
 	if len(in.Note) > 255 {
 		return nil, httpx.NewError(http.StatusBadRequest, "note is limited to 255 characters")
+	}
+	if err := s.checkDriver(ctx, driverID); err != nil {
+		return nil, err
 	}
 	profile, err := s.users.DriverProfile(ctx, driverID)
 	if err != nil {
@@ -208,6 +225,9 @@ func (s *Service) TripRequests(ctx context.Context, driverID, tripID uint64) ([]
 }
 
 func (s *Service) StartTrip(ctx context.Context, driverID, tripID uint64) (*TripView, error) {
+	if err := s.checkDriver(ctx, driverID); err != nil {
+		return nil, err
+	}
 	var running int64
 	s.db.WithContext(ctx).Model(&Trip{}).Where("driver_id = ? AND status = ? AND id <> ?", driverID, TripStarted, tripID).Count(&running)
 	if running > 0 {

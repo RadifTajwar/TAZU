@@ -20,13 +20,16 @@ type User struct {
 }
 
 type DriverProfile struct {
-	UserID       uint64    `json:"user_id" gorm:"primaryKey"`
-	VehicleType  string    `json:"vehicle_type"`
-	VehicleModel string    `json:"vehicle_model"`
-	VehiclePlate string    `json:"vehicle_plate"`
-	Rating       float64   `json:"rating"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	UserID       uint64  `json:"user_id" gorm:"primaryKey"`
+	VehicleType  string  `json:"vehicle_type"`
+	VehicleModel string  `json:"vehicle_model"`
+	VehiclePlate string  `json:"vehicle_plate"`
+	Rating       float64 `json:"rating"`
+	// VerificationStatus is new, in_review, approved or rejected (see the driverdocs module).
+	VerificationStatus string    `json:"verification_status"`
+	ReviewNote         string    `json:"review_note,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 // Registered reports whether the account finished sign-up. Accounts created by

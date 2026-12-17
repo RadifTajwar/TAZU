@@ -25,6 +25,8 @@ cd ../apps/rider_app  && TAZU_E2E_API=http://localhost:8080 flutter test test/e2
 cd ../driver_app      && TAZU_E2E_API=http://localhost:8080 flutter test test/e2e
 ```
 
+The admin password for approving drivers in the app tests is `tazu-admin` (the development default); set `TAZU_E2E_ADMIN_PASSWORD` if the API uses another `ADMIN_PASSWORD`.
+
 Without those variables the integration tests are skipped, so `melos run test` and `go test ./...` stay fast.
 
 The end-to-end tests drive the real screens with taps and drags (including tapping the map at real Dhaka coordinates), sign up through the phone screen, and talk to the real API. Map tiles come from a local stand-in server and GPS is faked, so they need no internet.
@@ -39,6 +41,18 @@ The end-to-end tests drive the real screens with taps and drags (including tappi
 - ✅ Wrong code refused; a code works once; a registered number signs straight in.
 - ✅ The registration token can't be used as a sign-in token; one-letter names and drivers without a vehicle are refused.
 - 👀 Sign out and back in; kill and reopen the app (session restored).
+
+### Driver: documents (before the first trip)
+
+- ✅ Right after sign-up the driver only sees their documents; "Post a trip" is not there. A bike isn't asked for a fitness certificate; a car must give fitness and insurance.
+- ✅ Each document needs every side; the photo box asks again if a side is missing; a wrong NID number, a past expiry date, a non-picture file are refused with the reason.
+- ✅ Send for review only once everything required is there; then "We are checking your documents".
+- ✅ Admin rejects one document with a reason: the app shows it live; re-upload (the earlier pictures come back in the form), send again.
+- ✅ Admin approves: the trips screen opens by itself; posting works. Unapproved, in-review, rejected or suspended drivers can't post or start trips.
+- ✅ An expired required paper (e.g. tax token) stops new trips with the reason; uploading the new one lets them drive again.
+- ✅ A different vehicle (type or plate) drops its papers and the driver is reviewed again.
+- ✅ Pictures: a driver sees only their own; the admin pages need the admin password and refuse other sites' forms.
+- 👀 Camera and gallery on a real phone (Android and iOS permissions); the date picker; the admin page in a browser.
 
 ### Driver: post a trip
 

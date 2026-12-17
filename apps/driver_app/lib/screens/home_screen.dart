@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
 import '../widgets/trip_card.dart';
+import 'documents_screen.dart';
 import 'post_trip_screen.dart';
 import 'trip_screen.dart';
 
@@ -22,6 +23,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Trip>? _upcoming;
   List<Trip>? _past;
+  DriverVerification? _docs;
   String? _error;
   final _subs = <StreamSubscription<RealtimeEvent>>[];
 
@@ -36,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _load() async {
+    _loadDocs();
     try {
       final results = await Future.wait([s.trips.mine(), s.trips.mine(past: true)]);
       if (!mounted) return;
@@ -47,6 +50,21 @@ class _HomeScreenState extends State<HomeScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  // An expired paper (e.g. the tax token) stops new trips: say so at the top.
+  Future<void> _loadDocs() async {
+    try {
+      final v = await s.documents.overview();
+      if (mounted) setState(() => _docs = v);
+    } on ApiException {
+      // The trips list shows network errors.
+    }
+  }
+
+  Future<void> _openDocuments() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(services: s)));
+    _loadDocs();
   }
 
   Future<void> _open(Trip trip) async {
@@ -90,7 +108,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
             ],
           ),
-          actions: [IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: s.auth.signOut)],
+          actions: [
+            IconButton(icon: const Icon(Icons.badge_outlined), tooltip: 'Documents', onPressed: _openDocuments),
+            IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: s.auth.signOut),
+          ],
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Upcoming'),
@@ -103,13 +124,25 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: const Icon(Icons.add_road),
           label: const Text('Post a trip'),
         ),
-        body: TabBarView(
+        body: Column(
           children: [
-            _list(
-              _upcoming,
-              'No trips yet. Post where you are going and when, and riders on the way can bid to join you.',
+            if (_docs != null && !_docs!.canDrive)
+              MaterialBanner(
+                leading: const Icon(Icons.warning_amber),
+                content: Text(_docs!.blocked),
+                actions: [TextButton(onPressed: _openDocuments, child: const Text('Update'))],
+              ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _list(
+                    _upcoming,
+                    'No trips yet. Post where you are going and when, and riders on the way can bid to join you.',
+                  ),
+                  _list(_past, 'Finished and cancelled trips show up here.'),
+                ],
+              ),
             ),
-            _list(_past, 'Finished and cancelled trips show up here.'),
           ],
         ),
       ),
