@@ -25,14 +25,14 @@ import (
 )
 
 var (
-	errTripNotFound = httpx.NewError(http.StatusNotFound, "trip not found")
-	errJoinNotFound = httpx.NewError(http.StatusNotFound, "request not found")
-	errState        = httpx.NewError(http.StatusConflict, "this is not possible in the current state")
+	errTripNotFound  = httpx.NewError(http.StatusNotFound, "trip not found")
+	errJoinNotFound  = httpx.NewError(http.StatusNotFound, "request not found")
+	errBiddingClosed = httpx.NewError(http.StatusConflict, "the driver has started this trip, so bidding is closed")
+	errState         = httpx.NewError(http.StatusConflict, "this is not possible in the current state")
 )
 
 const (
-	maxStops       = 10
-	searchLookback = 3 * time.Hour // started trips stay joinable while on the road
+	maxStops = 10
 	// A trip still "scheduled" this long after its departure time never left: riders don't see it.
 	notStartedGrace = 15 * time.Minute
 	searchHorizon   = 14 * 24 * time.Hour // how far ahead riders can see
@@ -233,6 +233,14 @@ func (s *Service) CancelTrip(ctx context.Context, driverID, tripID uint64) (*Tri
 func (s *Service) tripTransition(ctx context.Context, driverID, tripID uint64, from []string, to, stampCol, title, body string) (*TripView, error) {
 	var closed []JoinRequest
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if to == TripStarted {
+			// Bidding closes at the start: lock the trip so a new bid waits for this to finish.
+			var locked Trip
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND driver_id = ?", tripID, driverID).
+				First(&locked).Error; err != nil {
+				return errTripNotFound
+			}
+		}
 		if to == TripCompleted || to == TripCancelled {
 			// Lock the trip so no rider is picked up between this check and the update
 			// (pick-up locks the trip row too).
@@ -261,16 +269,18 @@ func (s *Service) tripTransition(ctx context.Context, driverID, tripID uint64, f
 			}
 			return errState
 		}
-		if to != TripCompleted && to != TripCancelled {
-			return nil
+		// Close the requests this change ends: at the start only the open bids,
+		// at the end every request still open.
+		closing := []string{JoinPending, JoinAccepted}
+		if to == TripStarted {
+			closing = []string{JoinPending}
 		}
-		// Close every request still open on the trip.
-		if err := tx.Where("trip_id = ? AND status IN ?", tripID, []string{JoinPending, JoinAccepted}).Find(&closed).Error; err != nil {
+		if err := tx.Where("trip_id = ? AND status IN ?", tripID, closing).Find(&closed).Error; err != nil {
 			return err
 		}
 		for i := range closed {
 			status := JoinCancelled
-			if to == TripCompleted && closed[i].Status == JoinPending {
+			if to != TripCancelled && closed[i].Status == JoinPending {
 				status = JoinRejected
 			}
 			closed[i].Status = status
@@ -294,8 +304,11 @@ func (s *Service) tripTransition(ctx context.Context, driverID, tripID uint64, f
 	}
 	// Tell every rider who is (or was just) part of the trip.
 	riders, _ := s.riderIDs(ctx, tripID, append(RidingJoinStatuses, JoinDroppedOff))
-	for i := range closed {
-		riders = append(riders, closed[i].RiderID)
+	if to != TripStarted {
+		// Bidders turned down at the start hear about it from their bid's update below.
+		for i := range closed {
+			riders = append(riders, closed[i].RiderID)
+		}
 	}
 	seen := map[uint64]bool{}
 	for _, id := range riders {
@@ -308,6 +321,9 @@ func (s *Service) tripTransition(ctx context.Context, driverID, tripID uint64, f
 	}
 	for i := range closed {
 		s.sendJoinToRider(ctx, &closed[i])
+		if to == TripStarted {
+			s.push(ctx, closed[i].RiderID, "Bid not taken", "The driver started the trip, so bidding has closed.", "join.updated", tripID)
+		}
 	}
 	s.hub.SendToUser(driverID, realtime.NewEvent("trip.updated", view))
 	return view, nil
@@ -475,8 +491,8 @@ func (s *Service) Search(ctx context.Context, riderID uint64, in SearchInput) ([
 	var ts []Trip
 	err := s.db.WithContext(ctx).
 		Where("seats_taken < seats_total AND departure_at <= ?", now.Add(searchHorizon)).
-		Where("(status = ? AND departure_at >= ?) OR (status = ? AND departure_at >= ?)",
-			TripScheduled, now.Add(-notStartedGrace), TripStarted, now.Add(-searchLookback)).
+		// Bidding closes once the driver starts the trip, so only scheduled trips are listed.
+		Where("status = ? AND departure_at >= ?", TripScheduled, now.Add(-notStartedGrace)).
 		Order("departure_at ASC").Limit(300).Find(&ts).Error
 	if err != nil {
 		return nil, err
@@ -607,10 +623,13 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 	if err != nil {
 		return nil, err
 	}
+	if t.Status == TripStarted {
+		return nil, errBiddingClosed
+	}
 	if !t.Open() {
 		return nil, httpx.NewError(http.StatusConflict, "this trip is over")
 	}
-	if t.Status == TripScheduled && t.DepartureAt.Before(s.now().Add(-notStartedGrace)) {
+	if t.DepartureAt.Before(s.now().Add(-notStartedGrace)) {
 		return nil, httpx.NewError(http.StatusConflict, "this trip was due to leave a while ago and hasn't started")
 	}
 	if t.SeatsLeft() <= 0 {
@@ -655,6 +674,15 @@ func (s *Service) RequestJoin(ctx context.Context, riderID, tripID uint64, in Jo
 	// Checks and insert in one transaction, with the rider's row locked: a double tap,
 	// or two phones at once, must not create two bids.
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock the trip first (same order as accepting a bid), so a bid can't slip in
+		// while the driver starts the trip.
+		var locked Trip
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", tripID).First(&locked).Error; err != nil {
+			return errTripNotFound
+		}
+		if locked.Status != TripScheduled {
+			return errBiddingClosed
+		}
 		if err := lockUser(tx, riderID); err != nil {
 			return err
 		}

@@ -2,7 +2,7 @@
 
 Shared rides along a driver's own route. Riders don't request rides here: **drivers post where they are going and when**, and riders on the way bid to join part of the trip.
 
-> A driver sets *Jatrabari → Gulshan 1, Friday 9 AM* on the map and the route is drawn on the roads. A rider searches for trips going their way, sees each driver's road route, opens one and taps a pickup and dropoff **inside the 1 km wide corridor** around the route (500 m either side), so the driver can pick them up on the way. They see the estimate (**22 BDT per road km**) and send a bid; the driver accepts or rejects it.
+> A driver sets *Jatrabari → Gulshan 1, Friday 9 AM* on the map and the route is drawn on the roads. A rider searches for trips going their way, sees each driver's road route, opens one and taps a pickup and dropoff **inside the 1 km wide corridor** around the route (500 m either side), so the driver can pick them up on the way. They see the estimate (**22 BDT per road km**) and send a bid; several riders can bid and the driver chooses whom to accept. Bidding closes when the driver starts the trip.
 
 Both riders and drivers register with their phone number (drivers also register their vehicle).
 

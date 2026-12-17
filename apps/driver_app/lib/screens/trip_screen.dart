@@ -221,7 +221,14 @@ class _TripScreenState extends State<TripScreen> {
                   const SizedBox(height: 16),
                   if (trip.status == TripStatus.scheduled)
                     FilledButton.icon(
-                      onPressed: _tripBusy ? null : () => _tripAction(s.trips.start),
+                      onPressed: _tripBusy
+                          ? null
+                          : () => _tripAction(
+                              s.trips.start,
+                              confirm: pending.isEmpty
+                                  ? null
+                                  : 'Bidding closes when you start. ${pending.length == 1 ? 'The bid you have not accepted' : 'The ${pending.length} bids you have not accepted'} will be turned down. Start the trip?',
+                            ),
                       icon: const Icon(Icons.play_arrow),
                       label: const Text('Start trip'),
                     ),
@@ -244,15 +251,19 @@ class _TripScreenState extends State<TripScreen> {
             if (trip.status.isOpen) ...[
               _header('Riders', riding.isEmpty ? 'Accepted riders show up here.' : null),
               for (final r in riding) _card(r, started),
-              _header(
-                'Bids',
-                pending.isEmpty
-                    ? (trip.seatsLeft > 0
-                          ? 'No bids yet. Riders on your way will send them here.'
-                          : 'Your trip is full.')
-                    : null,
-              ),
-              for (final r in pending) _card(r, started),
+              if (started)
+                _header('Bids', 'Bidding closed when you started the trip.')
+              else ...[
+                _header(
+                  'Bids',
+                  pending.isEmpty
+                      ? (trip.seatsLeft > 0
+                            ? 'No bids yet. Riders on your way will send them here. Bidding closes when you start.'
+                            : 'Your trip is full.')
+                      : null,
+                ),
+                for (final r in pending) _card(r, started),
+              ],
             ] else
               for (final r in riding) _card(r, started),
             if (done.isNotEmpty) ...[

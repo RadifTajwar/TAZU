@@ -383,7 +383,7 @@ func TestBidRules(t *testing.T) {
 	d.ok("POST", fmt.Sprintf("/joins/%d/reject", join2), nil)
 	d.fails(409, "", "POST", fmt.Sprintf("/joins/%d/accept", join2), nil) // rejected stays rejected
 
-	// No bids on a trip that has ended. (A running trip still takes bids from riders further along.)
+	// No bids on a trip that has ended.
 	d.ok("POST", fmt.Sprintf("/trips/%d/start", trip), nil)
 	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
 	late := signUp(t, "rider", "Late Rider")
@@ -726,4 +726,57 @@ func TestSeveralBidsDriverChooses(t *testing.T) {
 			t.Fatalf("join %v is %v, want %s", m["id"], m["status"], want)
 		}
 	}
+}
+
+// Radif's rule (Dec 17): once the driver starts the trip, bidding is closed. The trip
+// leaves riders' search, new bids are refused and bids still waiting are turned down.
+func TestBiddingClosesWhenTripStarts(t *testing.T) {
+	phone := newPhone()
+	call(t, "", "POST", "/auth/otp/request", map[string]any{"phone": phone, "role": "driver"})
+	v := call(t, "", "POST", "/auth/otp/verify", map[string]any{"phone": phone, "role": "driver", "code": "123456"})
+	reg := call(t, "", "POST", "/auth/register", map[string]any{
+		"registration_token": v.body["registration_token"], "name": "Car Driver",
+		"vehicle_type": "car", "vehicle_model": "Toyota Axio", "vehicle_plate": "DHAKA METRO-GA 22-2222",
+	})
+	d := &user{t: t, token: reg.body["token"].(string)}
+	trip := d.postTrip(5*time.Minute, 3)
+	path := fmt.Sprintf("/trips/%d/join", trip)
+	a := signUp(t, "rider", "Rider A")
+	b := signUp(t, "rider", "Rider B")
+	ja := id(a.ok("POST", path, bid(chankharpul, moghbazar, 9000)), "join")
+	jb := id(b.ok("POST", path, bid(chankharpul, moghbazar, 8000)), "join")
+	d.ok("POST", fmt.Sprintf("/joins/%d/accept", ja), nil)
+
+	listed := func(u *user) bool {
+		for _, x := range u.ok("GET", "/trips/", nil)["trips"].([]any) {
+			if int(x.(map[string]any)["id"].(float64)) == trip {
+				return true
+			}
+		}
+		return false
+	}
+	late := signUp(t, "rider", "Late Rider")
+	if !listed(late) {
+		t.Fatal("scheduled trip with free seats not listed")
+	}
+
+	d.ok("POST", fmt.Sprintf("/trips/%d/start", trip), nil)
+
+	if listed(late) {
+		t.Fatal("a started trip is still listed for riders")
+	}
+	late.fails(409, "bidding is closed", "POST", path, bid(chankharpul, moghbazar, 9000))
+	status := func(u *user, join int) string {
+		return u.ok("GET", fmt.Sprintf("/joins/%d", join), nil)["join"].(map[string]any)["status"].(string)
+	}
+	if s := status(b, jb); s != "rejected" {
+		t.Fatalf("B's waiting bid is %q after the start, want rejected", s)
+	}
+	if s := status(a, ja); s != "accepted" {
+		t.Fatalf("A was accepted before the start but is now %q", s)
+	}
+	// The accepted rider still rides: picked up and dropped off as usual.
+	d.ok("POST", fmt.Sprintf("/joins/%d/pickup", ja), nil)
+	d.ok("POST", fmt.Sprintf("/joins/%d/dropoff", ja), nil)
+	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
 }

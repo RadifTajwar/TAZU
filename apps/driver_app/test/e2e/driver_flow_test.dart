@@ -90,6 +90,8 @@ void main() {
 
     await tapOn(tester, find.text('Start trip'));
     await waitFor(tester, find.text('Picked up'));
+    // Bidding is closed once the trip is on the road.
+    expect(find.text('Bidding closed when you started the trip.'), findsOneWidget);
     await tapOn(tester, find.text('Picked up'));
     await waitFor(tester, find.textContaining('Dropped off, collect'));
 
