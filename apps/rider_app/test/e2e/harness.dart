@@ -15,6 +15,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
 final e2eApi = Platform.environment['TAZU_E2E_API'];
+
+/// The API's ADMIN_PASSWORD (in development it defaults to tazu-admin), to approve drivers' documents.
+final e2eAdminPassword = Platform.environment['TAZU_E2E_ADMIN_PASSWORD'] ?? 'tazu-admin';
 final skipE2e = e2eApi == null ? 'Set TAZU_E2E_API=http://localhost:8080 to run end-to-end tests' : null;
 
 const devOtp = '123456';
@@ -51,6 +54,7 @@ Future<void> allowRealNetwork(WidgetTester tester) async {
 }
 
 // A 1x1 grey PNG.
+final blankPng = _blankPng;
 final _blankPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==',
 );
@@ -165,7 +169,45 @@ class ApiUser {
       )).data!;
     }
     dio.options.headers['Authorization'] = 'Bearer ${res['token']}';
-    return ApiUser._(dio, (res['user_id'] as num).toInt());
+    final user = ApiUser._(dio, (res['user_id'] as num).toInt());
+    // Only approved drivers may post trips.
+    if (role == 'driver') await user.getApproved();
+    return user;
+  }
+
+  /// Signs in an existing account by its token (e.g. the one the app under test made).
+  static ApiUser withToken(String token, int id) {
+    final dio = Dio(BaseOptions(baseUrl: '$e2eApi/api/v1', contentType: 'application/json'));
+    dio.options.headers['Authorization'] = 'Bearer $token';
+    return ApiUser._(dio, id);
+  }
+
+  /// Uploads a bike driver's documents, sends them for review and approves them as the admin.
+  Future<void> getApproved() async {
+    final o = await get('/drivers/me/documents/');
+    if (o['can_drive'] == true) return;
+    if (o['status'] == 'new' || o['status'] == 'rejected') {
+      final expiry = DateTime.now().add(const Duration(days: 700)).toIso8601String().substring(0, 10);
+      final docs = <String, (Map<String, String>, List<String>)>{
+        'profile_photo': ({}, ['photo']),
+        'nid': ({'number': '1234567890'}, ['front', 'back']),
+        'driving_licence': ({'number': 'DK0123456L00001', 'expires_on': expiry}, ['front', 'back']),
+        'vehicle_registration': ({'number': 'DHAKA METRO-HA 12-3456'}, ['front', 'back']),
+        'tax_token': ({'expires_on': expiry}, ['photo']),
+        'vehicle_photo': ({}, ['photo']),
+      };
+      for (final MapEntry(key: type, value: (fields, sides)) in docs.entries) {
+        await _dio.post<dynamic>(
+          '/drivers/me/documents/$type',
+          data: FormData.fromMap({
+            ...fields,
+            for (final side in sides) side: MultipartFile.fromBytes(_blankPng, filename: '$side.png'),
+          }),
+        );
+      }
+      await post('/drivers/me/documents/submit');
+    }
+    await Admin.call('POST', '/drivers/$id/approve');
   }
 
   Future<Map<String, dynamic>> post(String path, [Object? body]) async =>
@@ -187,6 +229,25 @@ class ApiUser {
     });
     return ((res['trip'] as Map)['id'] as num).toInt();
   }
+}
+
+/// The admin API (document review), signed in with [e2eAdminPassword].
+abstract final class Admin {
+  static final _dio = Dio(
+    BaseOptions(
+      baseUrl: '$e2eApi/api/v1/admin',
+      contentType: 'application/json',
+      headers: {'Authorization': 'Basic ${base64Encode(utf8.encode('admin:$e2eAdminPassword'))}'},
+    ),
+  );
+
+  static Future<Map<String, dynamic>> call(String method, String path, [Object? body]) async =>
+      (await _dio.request<Map<String, dynamic>>(
+        path,
+        data: body,
+        options: Options(method: method),
+      )).data ??
+      const {};
 }
 
 /// Waits for [text] in the list on screen, scrolling the list down to it if needed.

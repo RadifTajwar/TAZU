@@ -194,6 +194,9 @@ func (s *Service) Overview(ctx context.Context, userID uint64) (*Overview, error
 	o := &Overview{Status: p.VerificationStatus, ReviewNote: p.ReviewNote, VehicleType: p.VehicleType,
 		SubmittedAt: p.SubmittedAt, VerifiedAt: p.VerifiedAt, Missing: []string{}}
 	for _, t := range Catalog {
+		if !t.Applies(p.VehicleType) && docs[t.Key] == nil {
+			continue
+		}
 		it := Item{DocType: t, IsRequired: t.Required(p.VehicleType)}
 		if d := docs[t.Key]; d != nil {
 			it.Document = s.view(d)

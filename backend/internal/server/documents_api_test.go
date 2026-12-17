@@ -139,7 +139,10 @@ func (r resp) must(t *testing.T, status int) resp {
 	return r
 }
 
-func overview(u *user) map[string]any { u.t.Helper(); return u.ok("GET", "/drivers/me/documents/", nil) }
+func overview(u *user) map[string]any {
+	u.t.Helper()
+	return u.ok("GET", "/drivers/me/documents/", nil)
+}
 
 func docOf(o map[string]any, key string) map[string]any {
 	for _, it := range o["documents"].([]any) {
@@ -403,5 +406,18 @@ func TestAdminReviewPages(t *testing.T) {
 	}
 	if overview(d)["status"] != "approved" {
 		t.Fatal("not approved by the form")
+	}
+}
+
+func TestBikeIsNotAskedForFitness(t *testing.T) {
+	d := signUpWith(t, "driver", "Bike Only", "bike", false)
+	o := overview(d)
+	for _, it := range o["documents"].([]any) {
+		if it.(map[string]any)["key"] == "fitness_certificate" {
+			t.Fatal("a bike driver is shown the fitness certificate")
+		}
+	}
+	if !strings.Contains(fmt.Sprint(o["documents"]), "insurance") {
+		t.Fatal("insurance should be offered (optional) to bikes")
 	}
 }

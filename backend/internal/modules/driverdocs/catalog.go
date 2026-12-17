@@ -52,6 +52,8 @@ type DocType struct {
 	HasExpiry   bool   `json:"has_expiry"`
 	// RequiredFor lists the vehicle types that must have it; others may add it.
 	RequiredFor []string `json:"required_for"`
+	// OnlyFor, when set, hides it from other vehicle types (a bike has no fitness certificate).
+	OnlyFor []string `json:"only_for,omitempty"`
 	// Vehicle documents are dropped when the driver changes their vehicle.
 	Vehicle bool `json:"vehicle"`
 
@@ -61,6 +63,19 @@ type DocType struct {
 // Required reports whether a driver of vehicleType must upload it.
 func (d DocType) Required(vehicleType string) bool {
 	for _, v := range d.RequiredFor {
+		if v == vehicleType {
+			return true
+		}
+	}
+	return false
+}
+
+// Applies reports whether a driver of vehicleType is asked for it at all.
+func (d DocType) Applies(vehicleType string) bool {
+	if len(d.OnlyFor) == 0 {
+		return true
+	}
+	for _, v := range d.OnlyFor {
 		if v == vehicleType {
 			return true
 		}
@@ -118,7 +133,7 @@ var Catalog = []DocType{
 	{
 		Key: "fitness_certificate", Title: "Fitness certificate",
 		Hint:  "BRTA fitness certificate of the car. Motorcycles don't need one.",
-		Sides: []string{SidePhoto}, HasExpiry: true, RequiredFor: carOnly, Vehicle: true,
+		Sides: []string{SidePhoto}, HasExpiry: true, RequiredFor: carOnly, OnlyFor: carOnly, Vehicle: true,
 	},
 	{
 		Key: "insurance", Title: "Insurance certificate",

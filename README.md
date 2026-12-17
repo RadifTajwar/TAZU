@@ -157,6 +157,28 @@ Placeholders only for now. The WebSocket already carries every event while the a
 - **Apps**: in each app folder run `flutterfire configure` (from `dart pub global activate flutterfire_cli`). Then pass `DefaultFirebaseOptions.currentPlatform` into `PushService.init` in `tazu_core/lib/src/services.dart`. Until then `PushService` skips itself quietly.
 - **Backend**: implement `FCMSender` in `backend/internal/modules/notifications/fcm.go` (steps are in the file) and set `FCM_PROJECT_ID` and `FCM_CREDENTIALS_FILE`. Until then pushes are written to the log.
 
+## Driver documents
+
+A new driver signs up (name, vehicle), then sees only the **documents** page until an admin approves them. What is asked follows what Uber and Pathao ask of drivers in Bangladesh:
+
+| Document | Pictures | Also asks | Bike | Car |
+| --- | --- | --- | --- | --- |
+| Your photo | 1 | | required | required |
+| National ID card (NID) | front, back | NID number (10, 13 or 17 digits) | required | required |
+| Driving licence | front, back | licence number, expiry date | required | required |
+| Vehicle registration certificate | front, back | registration number | required | required |
+| Tax token | 1 | expiry date | required | required |
+| Fitness certificate | 1 | expiry date | not asked | required |
+| Insurance certificate | 1 | expiry date | optional | required |
+| Vehicle photo (plate readable) | 1 | | required | required |
+| BRTA ride-sharing enlistment | 1 | expiry date | optional | optional |
+
+Pictures are JPEG, PNG, WebP or PDF, 8 MB each at most, kept in `UPLOAD_DIR` (swap `driverdocs.FileStore` for object storage before running several servers) and only shown to the driver and admins.
+
+`new → (all required uploaded, driver taps Send for review) → in_review → approved`, or `rejected` with a reason per document; the driver uploads those again and sends them again. Only approved drivers can post or start trips, and only while none of their required papers has expired (the app says which one to renew). Switching to another vehicle (type or plate) drops its papers and the driver is reviewed again.
+
+**Reviewing**: open `http://localhost:8080/admin/` (HTTP Basic sign-in `ADMIN_USER` / `ADMIN_PASSWORD`; in development the password defaults to `tazu-admin`). It lists drivers waiting for review; a driver's page shows every picture with Approve / Reject (with a reason the driver reads) per document, and Approve driver / Reject driver. The driver's app updates live. The same actions are a JSON API under `/api/v1/admin` (below).
+
 ## API
 
 All routes are under `/api/v1` and take/return JSON. Authenticated routes need `Authorization: Bearer <jwt>`.
@@ -170,6 +192,14 @@ All routes are under `/api/v1` and take/return JSON. Authenticated routes need `
 | PATCH | `/users/me` | any | `{name}` |
 | PUT | `/users/me/fcm-token` | any | `{token}` push target for this device |
 | PUT | `/users/me/vehicle` | driver | `{vehicle_type, vehicle_model, vehicle_plate}` |
+| GET | `/drivers/me/documents/` | driver | Status (`new`, `in_review`, `approved`, `rejected`), `can_drive`, `blocked` (why not), `missing`, and every document with what was uploaded |
+| POST | `/drivers/me/documents/{type}` | driver | multipart: `front`+`back` or `photo` files, `number`, `expires_on` (YYYY-MM-DD). Replaces the document; it waits for review again |
+| POST | `/drivers/me/documents/submit` | driver | Send for review (needs every required document, none rejected or expired) |
+| GET | `/drivers/me/documents/files/{id}` | driver | One of your own pictures |
+| GET | `/admin/drivers?status=in_review`, `/admin/drivers/{id}` | admin (Basic) | Drivers to review; one driver with their documents |
+| POST | `/admin/drivers/{id}/approve`, `/reject` `{note}` | admin | Approve the driver (pending documents with them), or reject / suspend them |
+| POST | `/admin/drivers/{id}/documents/{type}/approve`, `/reject` `{reason}` | admin | One document |
+| GET | `/admin/files/{id}` | admin | Any document picture |
 | POST | `/drivers/me/location` | driver | `{lat, lng, heading}` HTTP fallback for the WebSocket |
 | POST | `/trips/route-preview` | driver | `{stops}` returns the road route `{route_polyline, distance_meters, duration_seconds, road_route}` before posting |
 | POST | `/trips/` | driver | `{stops: [{lat, lng, address}], departure_at, seats, note}`: stops are start, via..., end. The trip gets its road path (`route_polyline`, encoded polyline), road `distance_meters` and `duration_seconds` |
@@ -197,6 +227,7 @@ Connect to `ws://host:8080/ws?token=<jwt>`. Every message is `{"type": "...", "d
 | Direction | Type | When |
 | --- | --- | --- |
 | server → driver | `join.created` | A rider sent a bid: the request with `rider` |
+| server → driver | `driver.verification` | Review result: `{status, review_note}` |
 | server → both | `join.updated` | A bid changed status (driver gets it with `rider`, rider with `trip`) |
 | server → both | `trip.updated` | A trip started, finished, was cancelled, or its seats changed |
 | server → rider | `driver.location` | Your driver moved: `{trip_id, driver_id, lat, lng, heading}` (accepted and on-board riders, while the trip runs) |

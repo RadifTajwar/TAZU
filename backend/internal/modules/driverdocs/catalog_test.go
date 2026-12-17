@@ -24,6 +24,11 @@ func TestCatalog(t *testing.T) {
 	if req("fitness_certificate", "bike") || !req("fitness_certificate", "car") || !req("insurance", "car") {
 		t.Error("fitness and insurance: cars only")
 	}
+	fit, _ := Lookup("fitness_certificate")
+	ins, _ := Lookup("insurance")
+	if fit.Applies("bike") || !fit.Applies("car") || !ins.Applies("bike") {
+		t.Error("a bike is not asked for a fitness certificate; insurance is optional for it")
+	}
 	if req("brta_enlistment", "bike") || req("brta_enlistment", "car") {
 		t.Error("enlistment is optional")
 	}

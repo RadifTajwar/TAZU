@@ -3,6 +3,7 @@ library;
 
 export 'src/api/api_client.dart';
 export 'src/api/auth_api.dart';
+export 'src/api/documents_api.dart';
 export 'src/api/driver_api.dart';
 export 'src/api/trips_api.dart';
 export 'src/auth/auth_controller.dart';
@@ -14,6 +15,7 @@ export 'src/maps/geo_math.dart';
 export 'src/maps/place_names.dart';
 export 'src/maps/polyline.dart';
 export 'src/maps/tazu_map.dart';
+export 'src/models/driver_documents.dart';
 export 'src/models/geo_point.dart';
 export 'src/models/join_request.dart';
 export 'src/models/trip.dart';
