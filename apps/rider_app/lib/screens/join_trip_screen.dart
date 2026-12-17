@@ -228,6 +228,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
         leading: const MapBackButton(),
         map: TazuMap(
           center: trip.origin.point,
+          locate: s.location.current,
           onTap: _onMapTap,
           fit: _initialView,
           corridor: MapCorridor(route, trip.corridorMeters.toDouble()),

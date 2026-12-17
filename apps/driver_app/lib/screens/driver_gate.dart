@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tazu_core/tazu_core.dart';
 
 import 'documents_screen.dart';
-import 'home_screen.dart';
+import 'driver_shell.dart';
 
 /// After sign-in: a driver who is not approved yet only sees their documents.
 /// Once approved, the trips screen opens (live, when the review comes in).
@@ -62,7 +62,7 @@ class _DriverGateState extends State<DriverGate> {
   @override
   Widget build(BuildContext context) {
     return switch (_approved) {
-      true => HomeScreen(services: s),
+      true => DriverShell(services: s),
       false => DocumentsScreen(
         services: s,
         onboarding: true,

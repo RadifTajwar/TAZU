@@ -513,6 +513,18 @@ func TestRideToTheEnd(t *testing.T) {
 	if amount, _ := pay["amount"].(float64); int(amount) != 9000 || pay["method"] != "cash" {
 		t.Fatalf("payment: %v", pay)
 	}
+	// The cash shows up in the driver's earnings, and only theirs.
+	earned := d.ok("GET", "/trips/earnings", nil)["earnings"].([]any)
+	if len(earned) != 1 || earned[0].(map[string]any)["amount"] != 9000.0 ||
+		int(earned[0].(map[string]any)["join_id"].(float64)) != join {
+		t.Fatalf("earnings: %v", earned)
+	}
+	other := signUp(t, "driver", "Other driver")
+	if e := other.ok("GET", "/trips/earnings", nil)["earnings"].([]any); len(e) != 0 {
+		t.Fatalf("another driver sees earnings: %v", e)
+	}
+	d.fails(400, "", "GET", "/trips/earnings?from=2026-01-01T00:00:00Z&to=2025-01-01T00:00:00Z", nil)
+	r.fails(403, "", "GET", "/trips/earnings", nil)
 	d.ok("POST", fmt.Sprintf("/trips/%d/complete", trip), nil)
 	// The past trip says it carried a rider (its seats_taken is back to 0).
 	for _, x := range d.ok("GET", "/trips/mine?past=true", nil)["trips"].([]any) {

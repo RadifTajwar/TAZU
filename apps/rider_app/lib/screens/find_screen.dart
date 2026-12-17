@@ -159,9 +159,15 @@ class _FindScreenState extends State<FindScreen> {
         controller: _list,
         onRefresh: _search,
         sheetFraction: 0.58,
-        trailing: RoundIconButton(icon: Icons.logout, tooltip: 'Sign out', onPressed: s.auth.signOut),
+        leading: _Greeting(name: s.auth.user?.name ?? ''),
+        trailing: RoundIconButton(
+          icon: Icons.shield_outlined,
+          tooltip: 'Safety',
+          onPressed: () => showSafetySheet(context, driver: false),
+        ),
         map: TazuMap(
           center: _center,
+          locate: s.location.current,
           zoom: 12, // most of the city, so riders see which way the drivers go
           onTap: _onMapTap,
           pins: [
@@ -236,5 +242,37 @@ class _FindScreenState extends State<FindScreen> {
         ),
       for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
     ];
+  }
+}
+
+/// "Good evening, Rafi" in a white pill over the map.
+class _Greeting extends StatelessWidget {
+  const _Greeting({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = DateTime.now().hour;
+    final part = h < 12
+        ? 'Good morning'
+        : h < 17
+        ? 'Good afternoon'
+        : 'Good evening';
+    final first = name.trim().split(' ').first;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        child: Text(
+          first.isEmpty ? part : '$part, $first',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+      ),
+    );
   }
 }

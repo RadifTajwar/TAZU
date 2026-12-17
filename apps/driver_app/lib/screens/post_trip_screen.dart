@@ -246,6 +246,7 @@ class _PostTripScreenState extends State<PostTripScreen> {
         ),
         map: TazuMap(
           center: _center,
+          locate: s.location.current,
           zoom: 12, // most of the city: a trip usually crosses it
           onTap: _onMapTap,
           lines: [

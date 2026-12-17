@@ -122,14 +122,15 @@ void main() {
 
     // Approved: the trips screen opens by itself, and posting works.
     await tester.runAsync(() => Admin.call('POST', '/drivers/$driverId/approve'));
-    await waitFor(tester, find.text('My trips'));
+    await waitFor(tester, find.text('Ready to drive?'));
     final trip = await tester.runAsync(
       () => ApiUser.withToken(services.auth.token!, driverId).postBriefTrip(note: 'approved driver'),
     );
     expect(trip, isPositive);
 
-    // Documents stay reachable from the trips screen.
-    await tapOn(tester, find.byTooltip('Documents'));
+    // Documents stay reachable from the menu.
+    await tapOn(tester, find.text('Menu'));
+    await tapOn(tester, find.text('Documents'));
     await waitFor(tester, find.text('You are approved'));
 
     await tearDownApp(tester, services);

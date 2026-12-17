@@ -128,6 +128,7 @@ class _RideScreenState extends State<RideScreen> {
         overlay: _banner(context, j),
         map: TazuMap(
           center: j.pickup.point,
+          locate: s.location.current,
           fit: [j.pickup.point, j.dropoff.point, ?_driverAt],
           lines: [
             if (route.isNotEmpty) MapLine('route', route),

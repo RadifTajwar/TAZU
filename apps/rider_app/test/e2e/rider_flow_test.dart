@@ -107,6 +107,10 @@ void main() {
     await tester.runAsync(() => driver!.post('/joins/$joinId/accept'));
     await waitFor(tester, find.text('Accepted'));
 
+    // The news is in the inbox too.
+    await tapOn(tester, find.text('Inbox'));
+    await waitFor(tester, find.text('Your bid was accepted'));
+
     await tearDownApp(tester, services);
   }, skip: skipE2e != null);
 }

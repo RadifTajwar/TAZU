@@ -90,7 +90,8 @@ Offset mapOffsetOf(WidgetTester tester, GeoPoint p, {Finder? map}) {
 /// Taps the map at [p], first dragging the map (as a person would) if [p] is
 /// off screen. Waits out the double-tap window so the map reports a tap.
 Future<void> tapMapAt(WidgetTester tester, GeoPoint p, {Finder? map, double top = 30}) async {
-  final mapFinder = (map ?? find.byType(FlutterMap)).first;
+  // The top screen's map: screens underneath (e.g. a home tab with a map) stay in the tree.
+  final mapFinder = (map ?? find.byType(FlutterMap)).last;
   final box = tester.renderObject<RenderBox>(mapFinder);
   // [top] keeps clear of anything drawn over the top of the map.
   final inner = Rect.fromLTRB(30, top, box.size.width - 70, box.size.height - 30); // right: zoom buttons

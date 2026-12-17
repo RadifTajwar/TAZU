@@ -58,6 +58,11 @@ class TazuMap extends StatefulWidget {
     this.onTap,
     this.showMyLocation = true,
     this.zoom = 14,
+    this.locate,
+    this.onExpand,
+    this.expandIcon = Icons.open_in_full,
+    this.showZoom = true,
+    this.controlsPadding = const EdgeInsets.only(right: 8, bottom: 40),
   });
 
   /// Raster tile URL template.
@@ -85,6 +90,18 @@ class TazuMap extends StatefulWidget {
   final bool showMyLocation;
   final double zoom;
 
+  /// Finds the device's position when the my-location button is pressed (asking for
+  /// permission if needed). Defaults to the platform GPS.
+  final Future<GeoPoint> Function()? locate;
+
+  /// Shows an expand button in the top left (open the map full screen, or close it).
+  final VoidCallback? onExpand;
+  final IconData expandIcon;
+  final bool showZoom;
+
+  /// Where the round map buttons sit: keep them above a bottom sheet.
+  final EdgeInsets controlsPadding;
+
   @override
   State<TazuMap> createState() => _TazuMapState();
 }
@@ -94,6 +111,8 @@ class _TazuMapState extends State<TazuMap> {
   var _ready = false;
   StreamSubscription<Position>? _positionSub;
   LatLng? _me;
+  double _heading = 0;
+  var _locating = false;
 
   // Built once: a new TileLayer (and tile provider) on every rebuild of a busy
   // screen made tiles restart loading, and new MapOptions reset the camera options.
@@ -126,8 +145,13 @@ class _TazuMapState extends State<TazuMap> {
       final permission = await Geolocator.checkPermission();
       if (permission != LocationPermission.always && permission != LocationPermission.whileInUse) return;
       if (!mounted) return;
-      _positionSub = Geolocator.getPositionStream(locationSettings: const LocationSettings(distanceFilter: 10))
-          .listen((p) => setState(() => _me = LatLng(p.latitude, p.longitude)), onError: (_) {});
+      _positionSub = Geolocator.getPositionStream(locationSettings: const LocationSettings(distanceFilter: 10)).listen(
+        (p) => setState(() {
+          _me = LatLng(p.latitude, p.longitude);
+          if (p.heading > 0) _heading = p.heading;
+        }),
+        onError: (_) {},
+      );
     } catch (_) {
       // No location plugin (tests) or location turned off: just no blue dot.
     }
@@ -199,18 +223,6 @@ class _TazuMapState extends State<TazuMap> {
                   ),
               ],
             ),
-            if (_me != null)
-              CircleLayer(
-                circles: [
-                  CircleMarker(
-                    point: _me!,
-                    radius: 8,
-                    color: const Color(0xFF1E88E5),
-                    borderColor: const Color(0xFFFFFFFF),
-                    borderStrokeWidth: 2,
-                  ),
-                ],
-              ),
             MarkerLayer(
               markers: [
                 for (final pin in widget.pins)
@@ -222,31 +234,85 @@ class _TazuMapState extends State<TazuMap> {
                     alignment: Alignment.center,
                     child: _Pin(kind: pin.kind, title: pin.title),
                   ),
+                if (_me != null)
+                  Marker(
+                    key: const ValueKey('me'),
+                    point: _me!,
+                    width: 40,
+                    height: 40,
+                    child: _Me(heading: _heading),
+                  ),
               ],
             ),
             SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
           ],
         ),
-        // Zoom buttons: pinching is awkward one-handed (and on an emulator).
+        if (widget.onExpand != null)
+          Positioned(
+            left: 12,
+            top: 12,
+            child: _MapButton(
+              icon: widget.expandIcon,
+              tooltip: widget.expandIcon == Icons.open_in_full ? 'Full screen map' : 'Close map',
+              onPressed: widget.onExpand!,
+              big: true,
+            ),
+          ),
+        // My location, and zoom buttons: pinching is awkward one-handed (and on an emulator).
         Positioned(
-          right: 8,
-          bottom: 40,
+          right: widget.controlsPadding.right,
+          bottom: widget.controlsPadding.bottom,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_me != null)
+              if (widget.showZoom) ...[
+                _MapButton(icon: Icons.add, tooltip: 'Zoom in', onPressed: () => _zoomBy(1)),
+                _MapButton(icon: Icons.remove, tooltip: 'Zoom out', onPressed: () => _zoomBy(-1)),
+              ],
+              if (widget.showMyLocation)
                 _MapButton(
-                  icon: Icons.my_location,
+                  icon: _locating ? Icons.more_horiz : Icons.my_location,
                   tooltip: 'My location',
-                  onPressed: () => _controller.move(_me!, math.max(_controller.camera.zoom, 15)),
+                  onPressed: _goToMe,
+                  big: true,
                 ),
-              _MapButton(icon: Icons.add, tooltip: 'Zoom in', onPressed: () => _zoomBy(1)),
-              _MapButton(icon: Icons.remove, tooltip: 'Zoom out', onPressed: () => _zoomBy(-1)),
             ],
           ),
         ),
       ],
     );
+  }
+
+  /// Centers on the device, asking for location permission the first time.
+  Future<void> _goToMe() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      LatLng me;
+      if (widget.locate != null) {
+        final p = await widget.locate!();
+        me = _latLng(p);
+      } else {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+        if (permission != LocationPermission.always && permission != LocationPermission.whileInUse) {
+          throw Exception('no permission');
+        }
+        final p = await Geolocator.getCurrentPosition();
+        me = LatLng(p.latitude, p.longitude);
+      }
+      if (!mounted) return;
+      setState(() => _me = me);
+      if (_positionSub == null && widget.locate == null) _watchMe();
+      if (_ready) _controller.move(me, math.max(_controller.camera.zoom, 15));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(const SnackBar(content: Text('Turn on location to see where you are.')));
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   void _zoomBy(double delta) {
@@ -351,12 +417,37 @@ class _Pin extends StatelessWidget {
   }
 }
 
+/// The device's position: a black arrow in a white disc, turned to the heading.
+class _Me extends StatelessWidget {
+  const _Me({required this.heading});
+
+  final double heading;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      width: 34,
+      height: 34,
+      decoration: const BoxDecoration(
+        color: Color(0xFFFFFFFF),
+        shape: BoxShape.circle,
+        boxShadow: [BoxShadow(color: Color(0x44000000), blurRadius: 8, offset: Offset(0, 2))],
+      ),
+      child: Transform.rotate(
+        angle: heading * math.pi / 180,
+        child: const Icon(Icons.navigation, color: TazuTheme.ink, size: 20),
+      ),
+    ),
+  );
+}
+
 class _MapButton extends StatelessWidget {
-  const _MapButton({required this.icon, required this.tooltip, required this.onPressed});
+  const _MapButton({required this.icon, required this.tooltip, required this.onPressed, this.big = false});
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onPressed;
+  final bool big;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -367,7 +458,13 @@ class _MapButton extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
       ),
-      child: IconButton(icon: Icon(icon), tooltip: tooltip, onPressed: onPressed, visualDensity: VisualDensity.compact),
+      child: IconButton(
+        icon: Icon(icon),
+        tooltip: tooltip,
+        onPressed: onPressed,
+        visualDensity: big ? VisualDensity.standard : VisualDensity.compact,
+        padding: big ? const EdgeInsets.all(12) : null,
+      ),
     ),
   );
 }

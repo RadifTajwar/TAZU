@@ -67,7 +67,8 @@ class TazuTheme {
       bodySmall: t.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
     );
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
-    const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
+    // From the text theme, so buttons keep the platform font family.
+    final buttonText = t.labelLarge!.copyWith(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0);
     return base.copyWith(
       textTheme: text,
       scaffoldBackgroundColor: bg,
@@ -115,7 +116,7 @@ class TazuTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: fg,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          textStyle: t.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: fg)),
@@ -143,7 +144,7 @@ class TazuTheme {
           borderRadius: BorderRadius.circular(radius),
           borderSide: BorderSide(color: scheme.error, width: 2),
         ),
-        floatingLabelStyle: TextStyle(color: fg, fontWeight: FontWeight.w600),
+        floatingLabelStyle: t.bodyLarge?.copyWith(color: fg, fontWeight: FontWeight.w600),
       ),
       cardTheme: CardThemeData(
         color: bg,
@@ -160,7 +161,7 @@ class TazuTheme {
         selectedColor: fg,
         side: BorderSide.none,
         shape: const StadiumBorder(),
-        labelStyle: TextStyle(color: fg, fontWeight: FontWeight.w600),
+        labelStyle: t.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w600),
         iconTheme: IconThemeData(color: fg, size: 18),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -170,7 +171,7 @@ class TazuTheme {
           side: WidgetStatePropertyAll(BorderSide(color: bg, width: 2)),
           shape: WidgetStatePropertyAll(shape),
           minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
-          textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          textStyle: WidgetStatePropertyAll(t.labelLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w700)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -183,9 +184,9 @@ class TazuTheme {
           (s) => IconThemeData(color: s.contains(WidgetState.selected) ? fg : scheme.outline),
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (s) => TextStyle(
+          (s) => t.labelMedium?.copyWith(
             fontSize: 12,
-            fontWeight: FontWeight.w600,
+            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
             color: s.contains(WidgetState.selected) ? fg : scheme.outline,
           ),
         ),
@@ -196,14 +197,14 @@ class TazuTheme {
         indicatorColor: fg,
         indicatorSize: TabBarIndicatorSize.label,
         dividerColor: divider,
-        labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        unselectedLabelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        labelStyle: t.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: t.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
       ),
       listTileTheme: ListTileThemeData(iconColor: fg, titleTextStyle: text.titleMedium),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: light ? ink : Colors.white,
-        contentTextStyle: TextStyle(color: light ? Colors.white : ink, fontSize: 14),
+        contentTextStyle: t.bodyMedium?.copyWith(color: light ? Colors.white : ink, fontSize: 14),
         actionTextColor: light ? Colors.white : ink,
         shape: shape,
       ),
