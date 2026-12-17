@@ -688,3 +688,42 @@ func TestTimeFilterWithoutPoints(t *testing.T) {
 		t.Fatalf("time filter now: soon=%v tomorrow=%v", got[soon], got[tomorrow])
 	}
 }
+
+// Radif's rule (Dec 17): several riders can bid on one trip; the driver sees
+// every bid and chooses whom to accept (not necessarily the first or highest).
+func TestSeveralBidsDriverChooses(t *testing.T) {
+	d := signUp(t, "driver", "Karim Driver")
+	trip := d.postTrip(time.Hour, 1)
+	bids := []int{9000, 12000, 8000}
+	joins := make([]int, len(bids))
+	for i, amount := range bids {
+		r := signUp(t, "rider", fmt.Sprintf("Rider %d", i))
+		joins[i] = id(r.ok("POST", fmt.Sprintf("/trips/%d/join", trip), bid(chankharpul, moghbazar, amount)), "join")
+	}
+	reqs := d.ok("GET", fmt.Sprintf("/trips/%d/requests", trip), nil)["requests"].([]any)
+	seen := map[int]int{}
+	for _, x := range reqs {
+		m := x.(map[string]any)
+		seen[int(m["id"].(float64))] = int(m["bid_amount"].(float64))
+		if m["status"] != "pending" || m["estimated_fare"] == nil {
+			t.Fatalf("request: %v", m)
+		}
+	}
+	for i, j := range joins {
+		if seen[j] != bids[i] {
+			t.Fatalf("driver sees bids %v, want all of %v", seen, bids)
+		}
+	}
+	// The driver picks the lowest bid; on a 1-seat bike the others are then rejected.
+	d.ok("POST", fmt.Sprintf("/joins/%d/accept", joins[2]), nil)
+	for _, x := range d.ok("GET", fmt.Sprintf("/trips/%d/requests", trip), nil)["requests"].([]any) {
+		m := x.(map[string]any)
+		want := "rejected"
+		if int(m["id"].(float64)) == joins[2] {
+			want = "accepted"
+		}
+		if m["status"] != want {
+			t.Fatalf("join %v is %v, want %s", m["id"], m["status"], want)
+		}
+	}
+}
