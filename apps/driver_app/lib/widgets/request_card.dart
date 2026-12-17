@@ -24,50 +24,51 @@ class RequestCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final diff = r.bidAmount - r.estimatedFare;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(child: Text(_initial(r.rider?.name))),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(r.rider?.name ?? 'Rider', style: text.titleMedium),
-                      Text(r.rider?.phone ?? r.status.label, style: text.bodySmall?.copyWith(color: scheme.outline)),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              InitialAvatar(r.rider?.name ?? ''),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(r.bidLabel, style: text.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                    Text(
-                      diff == 0
-                          ? 'suggested fare'
-                          : '${diff > 0 ? '+' : '−'}${formatMoney(diff.abs(), r.currency)} vs ${r.estimateLabel}',
-                      style: text.bodySmall?.copyWith(color: diff < 0 ? scheme.error : scheme.outline),
-                    ),
+                    Text(r.rider?.name ?? 'Rider', style: text.titleMedium),
+                    Text(r.rider?.phone ?? r.status.label, style: text.bodySmall),
                   ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            RouteSummary(stops: [r.pickup, r.dropoff], dense: true),
-            const SizedBox(height: 4),
-            Text('Pickup ${formatWhen(r.pickupAt)} · ${formatDistance(r.distanceMeters)}', style: text.bodySmall),
-            if (r.message.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text('“${r.message}”', style: text.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(r.bidLabel, style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                  Text(
+                    diff == 0
+                        ? 'suggested fare'
+                        : '${diff > 0 ? '+' : '−'}${formatMoney(diff.abs(), r.currency)} vs ${r.estimateLabel}',
+                    style: text.bodySmall?.copyWith(color: diff < 0 ? scheme.error : null),
+                  ),
+                ],
+              ),
             ],
-            ..._actions(),
+          ),
+          const SizedBox(height: 12),
+          RouteSummary(stops: [r.pickup, r.dropoff], dense: true),
+          const SizedBox(height: 4),
+          Text('Pickup ${formatWhen(r.pickupAt)} · ${formatDistance(r.distanceMeters)}', style: text.bodySmall),
+          if (r.message.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('“${r.message}”', style: text.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
           ],
-        ),
+          ..._actions(),
+        ],
       ),
     );
   }
@@ -106,6 +107,4 @@ class RequestCard extends StatelessWidget {
       _ => const [],
     };
   }
-
-  static String _initial(String? name) => (name == null || name.isEmpty) ? '?' : name[0].toUpperCase();
 }

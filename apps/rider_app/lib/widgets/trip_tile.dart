@@ -15,48 +15,56 @@ class TripTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final m = trip.match;
     final driver = trip.driver;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconTile(trip.vehicleType == VehicleType.bike ? Icons.two_wheeler : Icons.directions_car, size: 48),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(trip.vehicleType == VehicleType.bike ? Icons.two_wheeler : Icons.directions_car),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('Leaves ${formatWhen(trip.departureAt)}', style: text.titleMedium)),
-                  if (m != null)
+                  Row(
+                    children: [
+                      Expanded(child: Text('Leaves ${formatWhen(trip.departureAt)}', style: text.titleMedium)),
+                      if (m != null)
+                        Text(
+                          // Search estimates follow the driver's path; the exact road fare comes with the quote.
+                          '${m.roadDistance ? '' : '~'}${formatMoney(m.estimatedFare, m.currency)}',
+                          style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  RouteSummary(stops: trip.stops, dense: true),
+                  const SizedBox(height: 6),
+                  Text(
+                    [
+                      if (driver != null) driver.name,
+                      if (driver?.vehicle != null) driver!.vehicle!.model,
+                      '${trip.seatsLeft} seat${trip.seatsLeft == 1 ? '' : 's'} left',
+                    ].join(' · '),
+                    style: text.bodySmall,
+                  ),
+                  if (m != null) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      // Search estimates follow the driver's path; the exact road fare comes with the quote.
-                      '${m.roadDistance ? '' : '~'}${formatMoney(m.estimatedFare, m.currency)}',
-                      style: text.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: scheme.primary),
+                      'Reaches your pickup around ${formatClock(m.pickupEta)} · your part ${formatDistance(m.distanceMeters)}',
+                      style: text.bodySmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w600),
                     ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 8),
-              RouteSummary(stops: trip.stops, dense: true),
-              const SizedBox(height: 8),
-              Text(
-                [
-                  if (driver != null) driver.name,
-                  if (driver?.vehicle != null) driver!.vehicle!.model,
-                  '${trip.seatsLeft} seat${trip.seatsLeft == 1 ? '' : 's'} left',
-                ].join(' · '),
-                style: text.bodySmall,
-              ),
-              if (m != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Reaches your pickup around ${formatClock(m.pickupEta)} · your part ${formatDistance(m.distanceMeters)}',
-                  style: text.bodySmall?.copyWith(color: scheme.primary),
-                ),
-              ],
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

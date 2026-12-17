@@ -93,57 +93,83 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final user = s.auth.user;
+    final text = Theme.of(context).textTheme;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('My trips'),
-              if (user != null)
-                Text(
-                  [user.name, user.vehicle?.label ?? ''].where((x) => x.isNotEmpty).join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 8, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('My trips', style: text.headlineMedium),
+                          if (user != null)
+                            Text(
+                              [user.name, user.vehicle?.label ?? ''].where((x) => x.isNotEmpty).join(' · '),
+                              style: text.bodySmall,
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(icon: const Icon(Icons.badge_outlined), tooltip: 'Documents', onPressed: _openDocuments),
+                    IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: s.auth.signOut),
+                  ],
                 ),
-            ],
-          ),
-          actions: [
-            IconButton(icon: const Icon(Icons.badge_outlined), tooltip: 'Documents', onPressed: _openDocuments),
-            IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: s.auth.signOut),
-          ],
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Upcoming'),
-              Tab(text: 'Past'),
-            ],
-          ),
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _post,
-          icon: const Icon(Icons.add_road),
-          label: const Text('Post a trip'),
-        ),
-        body: Column(
-          children: [
-            if (_docs != null && !_docs!.canDrive)
-              MaterialBanner(
-                leading: const Icon(Icons.warning_amber),
-                content: Text(_docs!.blocked),
-                actions: [TextButton(onPressed: _openDocuments, child: const Text('Update'))],
               ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _list(
-                    _upcoming,
-                    'No trips yet. Post where you are going and when, and riders on the way can bid to join you.',
+              if (_docs != null && !_docs!.canDrive)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: GreyPanel(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(_docs!.blocked)),
+                        TextButton(onPressed: _openDocuments, child: const Text('Update')),
+                      ],
+                    ),
                   ),
-                  _list(_past, 'Finished and cancelled trips show up here.'),
+                ),
+              const SizedBox(height: 8),
+              const TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                tabs: [
+                  Tab(text: 'Upcoming'),
+                  Tab(text: 'Past'),
                 ],
               ),
-            ),
-          ],
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _list(
+                      _upcoming,
+                      'No trips yet. Post where you are going and when, and riders on the way can bid to join you.',
+                    ),
+                    _list(_past, 'Finished and cancelled trips show up here.'),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: FilledButton.icon(
+                  onPressed: _post,
+                  style: FilledButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size.fromHeight(56)),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Post a trip'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -170,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [Text(empty, textAlign: TextAlign.center)],
             )
           : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
               itemCount: trips.length,
               itemBuilder: (_, i) => TripCard(trip: trips[i], onTap: () => _open(trips[i])),
             ),

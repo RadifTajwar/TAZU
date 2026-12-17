@@ -24,6 +24,7 @@ export 'src/push/push_service.dart';
 export 'src/realtime/realtime_client.dart';
 export 'src/services.dart';
 export 'src/theme/tazu_theme.dart';
+export 'src/widgets/mono.dart';
 export 'src/widgets/phone_login_screen.dart';
 export 'src/widgets/register_screen.dart';
 export 'src/widgets/route_summary.dart';

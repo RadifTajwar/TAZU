@@ -127,7 +127,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               onRefresh: _load,
               child: ListView(
                 controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                 children: [
                   StatusCard(verification: v),
                   const SizedBox(height: 16),
@@ -148,19 +148,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-          child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+          child: Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         ),
-        Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (final (i, item) in items.indexed) ...[
-                if (i > 0) const Divider(height: 1),
-                DocumentTile(item: item, onTap: () => _open(item)),
-              ],
+        Column(
+          children: [
+            for (final (i, item) in items.indexed) ...[
+              if (i > 0) const Divider(height: 1),
+              DocumentTile(item: item, onTap: () => _open(item)),
             ],
-          ),
+          ],
         ),
       ],
     );
@@ -210,15 +206,15 @@ class StatusCard extends StatelessWidget {
     final (IconData icon, Color bg, Color fg, String title, String body) = switch (v.status) {
       VerificationStatus.fresh => (
         Icons.badge_outlined,
-        scheme.secondaryContainer,
-        scheme.onSecondaryContainer,
+        scheme.surfaceContainer,
+        scheme.onSurface,
         'Add your documents to start driving',
         'Every TAZU driver is checked before their first trip. Add the documents below, then send them for review.',
       ),
       VerificationStatus.inReview => (
         Icons.hourglass_top,
-        scheme.tertiaryContainer,
-        scheme.onTertiaryContainer,
+        scheme.tertiary.withValues(alpha: 0.12),
+        scheme.tertiary,
         'We are checking your documents',
         'This usually takes up to a day. This page updates by itself when we are done.',
       ),
@@ -231,34 +227,31 @@ class StatusCard extends StatelessWidget {
       ),
       VerificationStatus.approved => (
         v.canDrive ? Icons.verified : Icons.warning_amber,
-        v.canDrive ? scheme.primaryContainer : scheme.errorContainer,
-        v.canDrive ? scheme.onPrimaryContainer : scheme.onErrorContainer,
+        v.canDrive ? StatusColors.good(context).withValues(alpha: 0.12) : scheme.errorContainer,
+        v.canDrive ? StatusColors.good(context) : scheme.onErrorContainer,
         v.canDrive ? 'You are approved' : 'Update your documents',
         v.canDrive ? 'Keep your papers up to date. When one is renewed, upload the new one here.' : v.blocked,
       ),
     };
-    return Card(
-      margin: EdgeInsets.zero,
+    return GreyPanel(
       color: bg,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: fg, size: 28),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: fg)),
-                  const SizedBox(height: 4),
-                  Text(body, style: TextStyle(color: fg)),
-                ],
-              ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: fg, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: fg)),
+                const SizedBox(height: 4),
+                Text(body, style: TextStyle(color: fg)),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -283,13 +276,19 @@ class DocumentTile extends StatelessWidget {
         'Expired on ${formatDate(d.expiresOn!)}. Upload the new one.',
       ),
       _ when d.status == DocumentStatus.rejected => (Icons.error, scheme.error, 'Rejected: ${d.rejectReason}'),
-      _ when d.status == DocumentStatus.approved => (Icons.check_circle, scheme.primary, 'Approved'),
+      _ when d.status == DocumentStatus.approved => (Icons.check_circle, StatusColors.good(context), 'Approved'),
       _ => (Icons.schedule, scheme.tertiary, 'Added, waiting for review'),
     };
     return ListTile(
       key: ValueKey('doc-${item.key}'),
-      leading: Icon(icon, color: color),
-      title: Text(item.title),
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(color: scheme.surfaceContainer, shape: BoxShape.circle),
+        child: Icon(icon, color: color),
+      ),
+      title: Text(item.title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 15)),
       subtitle: Text(state, style: TextStyle(color: d == null ? null : color)),
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,

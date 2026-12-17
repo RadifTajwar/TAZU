@@ -216,183 +216,149 @@ class _PostTripScreenState extends State<PostTripScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final points = [for (final d in _stops) d.point];
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Post a trip')),
-      body: Column(
-        children: [
-          SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.38,
-            child: Stack(
+      body: MapSheetLayout(
+        sheetFraction: 0.55,
+        leading: const MapBackButton(),
+        overlay: Material(
+          color: scheme.surface,
+          elevation: 3,
+          shadowColor: const Color(0x55000000),
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+            child: Row(
               children: [
-                Positioned.fill(
-                  child: TazuMap(
-                    center: _center,
-                    zoom: 12, // most of the city: a trip usually crosses it
-                    onTap: _onMapTap,
-                    lines: [
-                      if (_preview != null && _preview!.path.length > 1)
-                        MapLine('route', _preview!.path, highlight: true)
-                      else if (points.length > 1)
-                        MapLine('route', points),
-                    ],
-                    pins: [
-                      for (var i = 0; i < _stops.length; i++)
-                        MapPin(
-                          'stop$i',
-                          _stops[i].point,
-                          i == 0
-                              ? PinKind.origin
-                              : i == _stops.length - 1
-                              ? PinKind.destination
-                              : PinKind.stop,
-                          title: _labelFor(i),
-                        ),
-                    ],
-                  ),
+                Expanded(
+                  child: Text(switch (_stops.length) {
+                    _ when _moving != null && _moving! < _stops.length =>
+                      'Tap the map where "${_labelFor(_moving!)}" should be.',
+                    0 => 'Tap the map where you start.',
+                    1 => 'Now tap where you are going.',
+                    _ => 'Tap to add places you pass through (like Chankharpul), so riders there can find you.',
+                  }, style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
                 ),
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  top: 12,
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(switch (_stops.length) {
-                              _ when _moving != null && _moving! < _stops.length =>
-                                'Tap the map where "${_labelFor(_moving!)}" should be.',
-                              0 => 'Tap the map where you start.',
-                              1 => 'Now tap where you are going.',
-                              _ =>
-                                'Tap to add places you pass through (like Chankharpul), so riders there can find you.',
-                            }),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.undo),
-                            tooltip: 'Undo',
-                            onPressed: _history.isEmpty ? null : _undo,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                IconButton(icon: const Icon(Icons.undo), tooltip: 'Undo', onPressed: _history.isEmpty ? null : _undo),
               ],
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                for (var i = 0; i < _stops.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Row(
-                      children: [
-                        SizedBox(width: 40, child: Text(_labelFor(i), style: text.labelLarge)),
-                        Expanded(
-                          child: TextField(
-                            controller: _stops[i].address,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: i == 0
-                                  ? 'Jatrabari'
-                                  : i == _stops.length - 1
-                                  ? 'Gulshan 1'
-                                  : 'Chankharpul',
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          key: ValueKey('move-stop-$i'),
-                          isSelected: _moving == i,
-                          icon: const Icon(Icons.edit_location_alt_outlined),
-                          selectedIcon: const Icon(Icons.edit_location_alt),
-                          tooltip: 'Move on the map',
-                          onPressed: () => _toggleMove(i),
-                        ),
-                        if (i > 0 && i < _stops.length - 1)
-                          IconButton(
-                            icon: const Icon(Icons.arrow_upward),
-                            tooltip: 'Earlier in the route',
-                            onPressed: i > 1 ? () => _moveUp(i) : null,
-                          ),
-                        IconButton(
-                          key: ValueKey('remove-stop-$i'),
-                          icon: const Icon(Icons.close),
-                          tooltip: 'Remove',
-                          onPressed: () => _remove(i),
-                        ),
-                      ],
+        ),
+        map: TazuMap(
+          center: _center,
+          zoom: 12, // most of the city: a trip usually crosses it
+          onTap: _onMapTap,
+          lines: [
+            if (_preview != null && _preview!.path.length > 1)
+              MapLine('route', _preview!.path, highlight: true)
+            else if (points.length > 1)
+              MapLine('route', points),
+          ],
+          pins: [
+            for (var i = 0; i < _stops.length; i++)
+              MapPin(
+                'stop$i',
+                _stops[i].point,
+                i == 0
+                    ? PinKind.pickup
+                    : i == _stops.length - 1
+                    ? PinKind.dropoff
+                    : PinKind.stop,
+                title: _labelFor(i),
+              ),
+          ],
+        ),
+        bottom: BusyButton(label: 'Post trip', busy: _busy, onPressed: _submit),
+        children: [
+          Text('Post a trip', style: text.headlineSmall),
+          const SizedBox(height: 12),
+          for (var i = 0; i < _stops.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  SizedBox(width: 40, child: Text(_labelFor(i), style: text.labelLarge)),
+                  Expanded(
+                    child: TextField(
+                      controller: _stops[i].address,
+                      textCapitalization: TextCapitalization.words,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: i == 0
+                            ? 'Jatrabari'
+                            : i == _stops.length - 1
+                            ? 'Gulshan 1'
+                            : 'Chankharpul',
+                      ),
                     ),
                   ),
-                if (_stops.length >= 2)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _previewing
-                        ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.route),
-                    title: Text(switch (_preview) {
-                      null => 'Finding the road route…',
-                      final p when p.road =>
-                        '${formatDistance(p.distanceMeters)} by road · about ${formatDuration(p.durationSeconds)}',
-                      final p => '${formatDistance(p.distanceMeters)} (straight line, road routing is off)',
-                    }),
-                    subtitle: const Text('Riders whose pickup and dropoff are near this route can join.'),
+                  IconButton(
+                    key: ValueKey('move-stop-$i'),
+                    isSelected: _moving == i,
+                    icon: const Icon(Icons.edit_location_alt_outlined),
+                    selectedIcon: const Icon(Icons.edit_location_alt),
+                    style: _moving == i
+                        ? IconButton.styleFrom(backgroundColor: scheme.onSurface, foregroundColor: scheme.surface)
+                        : null,
+                    tooltip: 'Move on the map',
+                    onPressed: () => _toggleMove(i),
                   ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.schedule),
-                  title: const Text('Leaving'),
-                  subtitle: Text(formatWhen(_departure)),
-                  trailing: const Icon(Icons.edit),
-                  onTap: _pickDeparture,
-                ),
-                if (_isCar)
-                  // Label above the buttons: side by side, the label wrapped onto 3 lines on phones.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.event_seat),
-                            const SizedBox(width: 16),
-                            Text('Seats for riders', style: text.titleMedium),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        SegmentedButton<int>(
-                          showSelectedIcon: false,
-                          segments: [for (var n = 1; n <= 4; n++) ButtonSegment(value: n, label: Text('$n'))],
-                          selected: {_seats},
-                          onSelectionChanged: (v) => setState(() => _seats = v.first),
-                        ),
-                      ],
+                  if (i > 0 && i < _stops.length - 1)
+                    IconButton(
+                      icon: const Icon(Icons.arrow_upward),
+                      tooltip: 'Earlier in the route',
+                      onPressed: i > 1 ? () => _moveUp(i) : null,
                     ),
+                  IconButton(
+                    key: ValueKey('remove-stop-$i'),
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Remove',
+                    onPressed: () => _remove(i),
                   ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _note,
-                  maxLength: 255,
-                  decoration: const InputDecoration(
-                    labelText: 'Note for riders (optional)',
-                    hintText: 'Helmet provided',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Post trip'),
-                ),
-              ],
+                ],
+              ),
             ),
+          if (_stops.length >= 2)
+            MonoRow(
+              leading: _previewing
+                  ? const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+                      ),
+                    )
+                  : const IconTile(Icons.route),
+              title: switch (_preview) {
+                null => 'Finding the road route…',
+                final p when p.road =>
+                  '${formatDistance(p.distanceMeters)} by road · about ${formatDuration(p.durationSeconds)}',
+                final p => '${formatDistance(p.distanceMeters)} (straight line, road routing is off)',
+              },
+              subtitle: 'Riders whose pickup and dropoff are near this route can join.',
+            ),
+          MonoRow(
+            icon: Icons.schedule,
+            title: 'Leaving',
+            subtitle: formatWhen(_departure),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _pickDeparture,
+          ),
+          if (_isCar) ...[
+            const SectionLabel('Seats for riders'),
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: [for (var n = 1; n <= 4; n++) ButtonSegment(value: n, label: Text('$n'))],
+              selected: {_seats},
+              onSelectionChanged: (v) => setState(() => _seats = v.first),
+            ),
+          ],
+          const SizedBox(height: 16),
+          TextField(
+            controller: _note,
+            maxLength: 255,
+            decoration: const InputDecoration(labelText: 'Note for riders (optional)', hintText: 'Helmet provided'),
           ),
         ],
       ),

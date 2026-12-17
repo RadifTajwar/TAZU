@@ -78,32 +78,31 @@ class _MyRidesScreenState extends State<MyRidesScreen> {
     final live = joins?.where((j) => j.status.isLive).toList() ?? const [];
     final past = joins?.where((j) => !j.status.isLive).toList() ?? const [];
     return Scaffold(
-      appBar: AppBar(title: const Text('My rides')),
-      body: joins == null
-          ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  if (joins.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text(
-                        'No rides yet. Find a driver going your way and send a bid.',
-                        textAlign: TextAlign.center,
+      body: SafeArea(
+        child: joins == null
+            ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                  children: [
+                    const SheetTitle('My rides', large: true),
+                    if (joins.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 32),
+                        child: Text(
+                          'No rides yet. Find a driver going your way and send a bid.',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
-                    ),
-                  for (final j in live) RideCard(join: j, onTap: () => _open(j)),
-                  if (past.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                      child: Text('Past', style: Theme.of(context).textTheme.titleMedium),
-                    ),
-                  for (final j in past) RideCard(join: j, onTap: () => _open(j)),
-                ],
+                    if (live.isNotEmpty) const SectionLabel('Upcoming'),
+                    for (final j in live) RideCard(join: j, onTap: () => _open(j), highlight: true),
+                    if (past.isNotEmpty) const SectionLabel('Past'),
+                    for (final j in past) RideCard(join: j, onTap: () => _open(j)),
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }

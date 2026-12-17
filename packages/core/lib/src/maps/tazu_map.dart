@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/geo_point.dart';
+import '../theme/tazu_theme.dart';
 import 'geo_math.dart';
 
 enum PinKind { origin, stop, destination, pickup, dropoff, driver }
@@ -172,18 +173,8 @@ class _TazuMapState extends State<TazuMap> {
 
   static LatLng _latLng(GeoPoint p) => LatLng(p.lat, p.lng);
 
-  static Color _pinColor(PinKind kind) => switch (kind) {
-    PinKind.origin => const Color(0xFF2E7D32),
-    PinKind.stop => const Color(0xFFF9A825),
-    PinKind.destination => const Color(0xFFC62828),
-    PinKind.pickup => const Color(0xFF00838F),
-    PinKind.dropoff => const Color(0xFF6A1B9A),
-    PinKind.driver => const Color(0xFF1565C0),
-  };
-
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Stack(
       children: [
         FlutterMap(
@@ -191,7 +182,7 @@ class _TazuMapState extends State<TazuMap> {
           options: _options,
           children: [
             _tiles,
-            CircleLayer(circles: _corridorCircles(scheme.primary)),
+            CircleLayer(circles: _corridorCircles(TazuTheme.brand)),
             PolylineLayer(
               polylines: [
                 // Normal lines first so the highlighted one is drawn on top.
@@ -202,7 +193,9 @@ class _TazuMapState extends State<TazuMap> {
                   Polyline(
                     points: [for (final p in line.points) _latLng(p)],
                     strokeWidth: line.highlight ? 6 : 4,
-                    color: line.highlight ? scheme.primary : scheme.outline,
+                    color: line.highlight ? TazuTheme.ink : const Color(0xFF8A8F94),
+                    borderStrokeWidth: line.highlight ? 0 : 1,
+                    borderColor: const Color(0xFFFFFFFF),
                   ),
               ],
             ),
@@ -226,8 +219,8 @@ class _TazuMapState extends State<TazuMap> {
                     point: _latLng(pin.point),
                     width: 40,
                     height: 40,
-                    alignment: pin.kind == PinKind.driver ? Alignment.center : Alignment.topCenter,
-                    child: _Pin(color: _pinColor(pin.kind), title: pin.title, driver: pin.kind == PinKind.driver),
+                    alignment: Alignment.center,
+                    child: _Pin(kind: pin.kind, title: pin.title),
                   ),
               ],
             ),
@@ -237,7 +230,7 @@ class _TazuMapState extends State<TazuMap> {
         // Zoom buttons: pinching is awkward one-handed (and on an emulator).
         Positioned(
           right: 8,
-          bottom: 24,
+          bottom: 40,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -270,7 +263,7 @@ class _TazuMapState extends State<TazuMap> {
     final centers = samplePath(c.path, math.max(r * 0.6, 50));
     return [
       for (final p in centers)
-        CircleMarker(point: _latLng(p), radius: r, useRadiusInMeter: true, color: color.withValues(alpha: 0.06)),
+        CircleMarker(point: _latLng(p), radius: r, useRadiusInMeter: true, color: color.withValues(alpha: 0.07)),
     ];
   }
 
@@ -283,19 +276,78 @@ class _TazuMapState extends State<TazuMap> {
 }
 
 class _Pin extends StatelessWidget {
-  const _Pin({required this.color, this.title, this.driver = false});
+  const _Pin({required this.kind, this.title});
 
-  final Color color;
+  final PinKind kind;
   final String? title;
-  final bool driver;
 
   @override
   Widget build(BuildContext context) {
-    final icon = Icon(driver ? Icons.navigation : Icons.location_on, color: color, size: 40);
+    const ink = TazuTheme.ink;
+    const white = Color(0xFFFFFFFF);
+    const ring = [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2))];
+    final Widget mark = switch (kind) {
+      // The rider's points: big and black, a dot to get on and a square to get off.
+      PinKind.pickup => Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: ink,
+          shape: BoxShape.circle,
+          border: Border.all(color: white, width: 4),
+          boxShadow: ring,
+        ),
+      ),
+      PinKind.dropoff => Container(
+        width: 20,
+        height: 20,
+        decoration: BoxDecoration(
+          color: ink,
+          border: Border.all(color: white, width: 4),
+          boxShadow: ring,
+        ),
+      ),
+      // The driver's route: smaller, so the rider's points stand out.
+      PinKind.origin => Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          color: white,
+          shape: BoxShape.circle,
+          border: Border.all(color: ink, width: 4),
+          boxShadow: ring,
+        ),
+      ),
+      PinKind.destination => Container(
+        width: 16,
+        height: 16,
+        decoration: BoxDecoration(
+          color: white,
+          border: Border.all(color: ink, width: 4),
+          boxShadow: ring,
+        ),
+      ),
+      PinKind.stop => Container(
+        width: 12,
+        height: 12,
+        decoration: BoxDecoration(
+          color: white,
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFF6B7075), width: 3),
+        ),
+      ),
+      PinKind.driver => Container(
+        width: 36,
+        height: 36,
+        decoration: const BoxDecoration(color: ink, shape: BoxShape.circle, boxShadow: ring),
+        child: const Icon(Icons.directions_car, color: white, size: 20),
+      ),
+    };
     final t = title;
     // A plain label, not a tooltip: a pin must not catch taps and drags meant for the map
     // (tapping near a pin is how riders move it).
-    return t == null || t.isEmpty ? icon : Semantics(label: t, child: icon);
+    final pin = Center(child: mark);
+    return t == null || t.isEmpty ? pin : Semantics(label: t, child: pin);
   }
 }
 
@@ -308,12 +360,14 @@ class _MapButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 6),
-    child: IconButton.filledTonal(
-      icon: Icon(icon),
-      tooltip: tooltip,
-      onPressed: onPressed,
-      visualDensity: VisualDensity.compact,
+    padding: const EdgeInsets.only(top: 8),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        shape: BoxShape.circle,
+        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
+      ),
+      child: IconButton(icon: Icon(icon), tooltip: tooltip, onPressed: onPressed, visualDensity: VisualDensity.compact),
     ),
   );
 }

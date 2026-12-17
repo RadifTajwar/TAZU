@@ -119,7 +119,7 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
           SnackBar(
             content: Text(
               'That is ${formatDistance(distanceToPathMeters(p, trip.path).round())} from the driver\'s route. '
-              'Tap inside the shaded band (within ${trip.corridorMeters} m of the road).',
+              'Tap inside the green band (within ${trip.corridorMeters} m of the road).',
             ),
           ),
         );
@@ -218,184 +218,164 @@ class _JoinTripScreenState extends State<JoinTripScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final driver = trip.driver;
     final quote = _quote;
     final route = trip.path;
     final mine = quote == null ? const <GeoPoint>[] : decodePolyline(quote.routePolyline);
     return Scaffold(
-      appBar: AppBar(title: Text('Leaves ${formatWhen(trip.departureAt)}')),
-      body: ListView(
+      body: MapSheetLayout(
+        sheetFraction: 0.55,
+        leading: const MapBackButton(),
+        map: TazuMap(
+          center: trip.origin.point,
+          onTap: _onMapTap,
+          fit: _initialView,
+          corridor: MapCorridor(route, trip.corridorMeters.toDouble()),
+          lines: [
+            MapLine('route', route),
+            if (mine.length > 1)
+              MapLine('mine', mine, highlight: true)
+            else if (_pickup != null && _dropoff != null)
+              MapLine('mine', [_pickup!, _dropoff!], highlight: true),
+          ],
+          pins: [
+            for (var i = 0; i < trip.stops.length; i++)
+              MapPin(
+                'stop$i',
+                trip.stops[i].point,
+                i == 0
+                    ? PinKind.origin
+                    : i == trip.stops.length - 1
+                    ? PinKind.destination
+                    : PinKind.stop,
+                title: trip.stops[i].label,
+              ),
+            if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Your pickup'),
+            if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Your dropoff'),
+          ],
+        ),
+        bottom: quote == null
+            ? null
+            : BusyButton(
+                busy: _sending,
+                onPressed: trip.seatsLeft <= 0 ? null : _send,
+                label: trip.seatsLeft <= 0 ? 'Trip is full' : 'Send bid of ${_bid.text} ${quote.currency}',
+              ),
         children: [
-          SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.42,
-            child: TazuMap(
-              center: trip.origin.point,
-              onTap: _onMapTap,
-              fit: _initialView,
-              corridor: MapCorridor(route, trip.corridorMeters.toDouble()),
-              lines: [
-                MapLine('route', route),
-                if (mine.length > 1)
-                  MapLine('mine', mine, highlight: true)
-                else if (_pickup != null && _dropoff != null)
-                  MapLine('mine', [_pickup!, _dropoff!], highlight: true),
-              ],
-              pins: [
-                for (var i = 0; i < trip.stops.length; i++)
-                  MapPin(
-                    'stop$i',
-                    trip.stops[i].point,
-                    i == 0
-                        ? PinKind.origin
-                        : i == trip.stops.length - 1
-                        ? PinKind.destination
-                        : PinKind.stop,
-                    title: trip.stops[i].label,
-                  ),
-                if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Your pickup'),
-                if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Your dropoff'),
-              ],
+          Text('Leaves ${formatWhen(trip.departureAt)}', style: text.headlineSmall),
+          const SizedBox(height: 4),
+          if (driver != null)
+            MonoRow(
+              leading: InitialAvatar(driver.name),
+              title: driver.name,
+              subtitle: driver.vehicle?.label ?? trip.vehicleType.label,
+              trailing: driver.rating == null
+                  ? null
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.star, size: 18),
+                        const SizedBox(width: 2),
+                        Text(driver.rating!.toStringAsFixed(1), style: text.titleSmall),
+                      ],
+                    ),
             ),
+          const SizedBox(height: 10),
+          RouteSummary(stops: trip.stops, dense: true),
+          if (trip.note.isNotEmpty) ...[const SizedBox(height: 4), Text('“${trip.note}”', style: text.bodySmall)],
+          const SectionLabel('Your part of the trip'),
+          Text(
+            'Tap the map inside the green band (${trip.corridorMeters} m either side of the driver\'s road) '
+            'to place your pickup, then your dropoff further along the way. To move one, press its button below, then tap.',
+            style: text.bodySmall,
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (driver != null)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(child: Text(driver.name.isEmpty ? '?' : driver.name[0].toUpperCase())),
-                    title: Text(driver.name),
-                    subtitle: Text(driver.vehicle?.label ?? trip.vehicleType.label),
-                    trailing: driver.rating == null
-                        ? null
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [const Icon(Icons.star, size: 18), Text(driver.rating!.toStringAsFixed(1))],
-                          ),
+          const SizedBox(height: 12),
+          PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
+          const SizedBox(height: 12),
+          if (_quoting) const LinearProgressIndicator(minHeight: 2),
+          if (_quoteError != null) ErrorPanel(_quoteError!),
+          if (quote != null) ...[
+            GreyPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Estimated fare ${formatMoney(quote.estimatedFare, quote.currency)}',
+                    style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
                   ),
-                RouteSummary(stops: trip.stops),
-                if (trip.note.isNotEmpty) ...[const SizedBox(height: 4), Text(trip.note, style: text.bodySmall)],
-                const SizedBox(height: 20),
-                Text('Your part of the trip', style: text.titleMedium),
-                const SizedBox(height: 4),
-                Text(
-                  'Tap the map inside the shaded band (${trip.corridorMeters} m either side of the driver\'s road) '
-                  'to place your pickup, then your dropoff further along the way. To move one, press its button below, then tap.',
-                  style: text.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
-                const SizedBox(height: 16),
-                if (_quoting) const LinearProgressIndicator(),
-                if (_quoteError != null)
-                  Card(
-                    color: scheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(_quoteError!, style: TextStyle(color: scheme.onErrorContainer)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${formatDistance(quote.distanceMeters)}${quote.roadDistance ? ' by road' : ''} × '
+                    '${formatMoney(quote.farePerKm, quote.currency)}/km',
+                    style: text.bodyMedium,
+                  ),
+                  Text(
+                    'The driver should reach your pickup around ${formatClock(quote.pickupEta)}.',
+                    style: text.bodyMedium,
+                  ),
+                  if (!quote.roadDistance && (quote.dropoffDetourMeters > 300 || quote.pickupDetourMeters > 300))
+                    Text(
+                      'Includes a ${formatDistance(quote.pickupDetourMeters + quote.dropoffDetourMeters)} '
+                      'detour off the driver\'s route.',
+                      style: text.bodySmall,
                     ),
-                  ),
-                if (quote != null) ...[
-                  Card(
-                    color: scheme.primaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Estimated fare ${formatMoney(quote.estimatedFare, quote.currency)}',
-                            style: text.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${formatDistance(quote.distanceMeters)}${quote.roadDistance ? ' by road' : ''} × '
-                            '${formatMoney(quote.farePerKm, quote.currency)}/km',
-                          ),
-                          Text('The driver should reach your pickup around ${formatClock(quote.pickupEta)}.'),
-                          if (!quote.roadDistance &&
-                              (quote.dropoffDetourMeters > 300 || quote.pickupDetourMeters > 300))
-                            Text(
-                              'Includes a ${formatDistance(quote.pickupDetourMeters + quote.dropoffDetourMeters)} '
-                              'detour off the driver\'s route.',
-                              style: text.bodySmall,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Your bid', style: text.titleMedium),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      IconButton.outlined(
-                        icon: const Icon(Icons.remove),
-                        tooltip: '10 taka less',
-                        onPressed: () => _stepBid(-10),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('bid'),
-                          controller: _bid,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          textAlign: TextAlign.center,
-                          style: text.headlineSmall,
-                          decoration: InputDecoration(suffixText: quote.currency),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.outlined(
-                        icon: const Icon(Icons.add),
-                        tooltip: '10 taka more',
-                        onPressed: () => _stepBid(10),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.schedule),
-                    title: const Text('Pick me up at'),
-                    subtitle: Text(formatWhen(_pickupAt ?? quote.pickupEta)),
-                    trailing: const Icon(Icons.edit),
-                    onTap: _pickTime,
-                  ),
-                  TextField(
-                    controller: _message,
-                    maxLength: 255,
-                    decoration: const InputDecoration(
-                      labelText: 'Message for the driver (optional)',
-                      hintText: 'I will wait in front of the mosque',
-                    ),
-                  ),
-                  if (_sendError != null)
-                    Card(
-                      key: const ValueKey('send-error'),
-                      color: scheme.errorContainer,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(_sendError!, style: TextStyle(color: scheme.onErrorContainer)),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _sending || trip.seatsLeft <= 0 ? null : _send,
-                    child: _sending
-                        ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Text(trip.seatsLeft <= 0 ? 'Trip is full' : 'Send bid of ${_bid.text} ${quote.currency}'),
-                  ),
                 ],
-              ],
+              ),
             ),
-          ),
+            const SectionLabel('Your bid'),
+            GreyPanel(
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                children: [
+                  _stepButton(Icons.remove, '10 taka less', () => _stepBid(-10)),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('bid'),
+                      controller: _bid,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      textAlign: TextAlign.center,
+                      style: text.headlineMedium,
+                      decoration: InputDecoration(
+                        suffixText: quote.currency,
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                      ),
+                    ),
+                  ),
+                  _stepButton(Icons.add, '10 taka more', () => _stepBid(10)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            MonoRow(
+              icon: Icons.schedule,
+              title: 'Pick me up at',
+              subtitle: formatWhen(_pickupAt ?? quote.pickupEta),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _pickTime,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _message,
+              maxLength: 255,
+              decoration: const InputDecoration(
+                labelText: 'Message for the driver (optional)',
+                hintText: 'I will wait in front of the mosque',
+              ),
+            ),
+            if (_sendError != null) KeyedSubtree(key: const ValueKey('send-error'), child: ErrorPanel(_sendError!)),
+          ],
+          const SizedBox(height: 8),
         ],
       ),
     );
   }
+
+  Widget _stepButton(IconData icon, String tooltip, VoidCallback onPressed) => IconButton(
+    icon: Icon(icon),
+    tooltip: tooltip,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.surface, fixedSize: const Size(48, 48)),
+  );
 }

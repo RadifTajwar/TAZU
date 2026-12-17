@@ -153,105 +153,88 @@ class _FindScreenState extends State<FindScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final trips = _trips;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Where are you going?'),
-        actions: [IconButton(icon: const Icon(Icons.logout), tooltip: 'Sign out', onPressed: s.auth.signOut)],
-      ),
-      body: Column(
+      body: MapSheetLayout(
+        controller: _list,
+        onRefresh: _search,
+        sheetFraction: 0.58,
+        trailing: RoundIconButton(icon: Icons.logout, tooltip: 'Sign out', onPressed: s.auth.signOut),
+        map: TazuMap(
+          center: _center,
+          zoom: 12, // most of the city, so riders see which way the drivers go
+          onTap: _onMapTap,
+          pins: [
+            if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Pickup'),
+            if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Dropoff'),
+          ],
+          // The routes of the drivers found, so you can see which way each one goes.
+          lines: [for (final t in (trips ?? const <Trip>[]).take(10)) MapLine('trip${t.id}', t.path)],
+        ),
         children: [
-          SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.3,
-            child: TazuMap(
-              center: _center,
-              zoom: 12, // most of the city, so riders see which way the drivers go
-              onTap: _onMapTap,
-              pins: [
-                if (_pickup != null) MapPin('pickup', _pickup!, PinKind.pickup, title: 'Pickup'),
-                if (_dropoff != null) MapPin('dropoff', _dropoff!, PinKind.dropoff, title: 'Dropoff'),
-              ],
-              // The routes of the drivers found, so you can see which way each one goes.
-              lines: [for (final t in (_trips ?? const <Trip>[]).take(10)) MapLine('trip${t.id}', t.path)],
-            ),
+          Text('Where are you going?', style: text.headlineSmall),
+          const SizedBox(height: 14),
+          PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
+          Row(
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.schedule, size: 18),
+                label: Text(_at == null ? 'Any time' : formatWhen(_at!)),
+                onPressed: _pickTime,
+              ),
+              const Spacer(),
+              if (_pickup != null || _dropoff != null || _at != null)
+                TextButton(onPressed: _clear, child: const Text('Clear')),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-            child: Column(
-              children: [
-                PointFields(picker: _points, pickupName: _pickupName, dropoffName: _dropoffName),
-                Row(
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.schedule, size: 18),
-                      label: Text(_at == null ? 'Any time' : formatWhen(_at!)),
-                      onPressed: _pickTime,
-                    ),
-                    const Spacer(),
-                    if (_pickup != null || _dropoff != null || _at != null)
-                      TextButton(onPressed: _clear, child: const Text('Clear')),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(child: _results(text)),
+          const SizedBox(height: 4),
+          if (_loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+          ..._results(text, trips),
         ],
       ),
     );
   }
 
-  Widget _results(TextTheme text) {
-    final trips = _trips;
+  List<Widget> _results(TextTheme text, List<Trip>? trips) {
     if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!),
-            TextButton(onPressed: _search, child: const Text('Retry')),
-          ],
-        ),
-      );
+      return [
+        const SizedBox(height: 16),
+        ErrorPanel(_error!),
+        TextButton(onPressed: _search, child: const Text('Retry')),
+      ];
     }
-    if (trips == null) return const Center(child: CircularProgressIndicator());
+    if (trips == null) {
+      return const [
+        Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
     // The summary says what the list shows, which can lag the points while a new search runs.
     final summary = _tripsMatched
         ? '${trips.length} driver${trips.length == 1 ? '' : 's'} pass your pickup and dropoff'
         : 'Upcoming trips. Tap where you are going from and to, to see the drivers going your way.';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2) else const SizedBox(height: 2),
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 2),
+        child: Text(
+          summary,
+          style: _tripsMatched ? text.titleMedium : text.bodyMedium?.copyWith(color: text.bodySmall?.color),
+        ),
+      ),
+      if (trips.isEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: Text(summary, style: text.bodyMedium),
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(switch ((_tripsMatched, _at != null)) {
+            (true, true) => 'No driver passes your points around ${formatWhen(_at!)}. Try another time, or "Any time".',
+            (true, false) =>
+              'No driver is going that way yet. Try another time, or move your points closer to a main road.',
+            (false, true) => 'No trips around ${formatWhen(_at!)}. Try another time, or "Any time".',
+            (false, false) => 'No trips posted yet.',
+          }, textAlign: TextAlign.center),
         ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _search,
-            child: ListView(
-              controller: _list,
-              padding: const EdgeInsets.all(12),
-              children: [
-                if (trips.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(switch ((_tripsMatched, _at != null)) {
-                      (true, true) =>
-                        'No driver passes your points around ${formatWhen(_at!)}. Try another time, or "Any time".',
-                      (true, false) =>
-                        'No driver is going that way yet. Try another time, or move your points closer to a main road.',
-                      (false, true) => 'No trips around ${formatWhen(_at!)}. Try another time, or "Any time".',
-                      (false, false) => 'No trips posted yet.',
-                    }, textAlign: TextAlign.center),
-                  ),
-                for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
+      for (final t in trips) TripTile(trip: t, onTap: () => _open(t)),
+    ];
   }
 }
